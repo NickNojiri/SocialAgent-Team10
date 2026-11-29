@@ -55,7 +55,8 @@ def format_recommendation(rec: Recommendation) -> str:
     if when:
         lines.append(when)
     if rec.distance_km is not None:
-        lines.append(f"{rec.distance_km:g} km away")
+        where = f"from {rec.distance_from}" if rec.distance_from else "away"
+        lines.append(f"{rec.distance_km:g} km {where}")
     if rec.source_url:
         lines.append(f"<{rec.source_url}>")
     return "\n".join(lines)

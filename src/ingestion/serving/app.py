@@ -79,6 +79,17 @@ class RecommendRequest(BaseModel):
     mode: str = "command"          # "command" (explicit /events) | "auto" (chat-context)
     category: Optional[str] = None
     guild_id: str = ""             # "" → the legacy/single-tenant catalog
+    # The server's home city from /setup (use case 35): ranks and labels distance.
+    home_lat: Optional[float] = None
+    home_lng: Optional[float] = None
+    home_city: str = ""
+
+
+def _home(req) -> Optional[tuple[float, float]]:
+    lat, lng = req.home_lat, req.home_lng
+    if lat is None or lng is None or not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return None
+    return (lat, lng)
 
 
 # Both endpoints return spots from the catalog named by guild_id, so they check
@@ -91,7 +102,8 @@ TenantToken = Header(default=None, alias="X-Tenant-Token")
 def recommend(req: RecommendRequest, x_tenant_token: Optional[str] = TenantToken):
     authorize(req.guild_id, x_tenant_token, need=SCOPE_READ)
     result = get_service(req.guild_id).recommend(
-        req.channel_id, req.message, mode=req.mode, category=req.category
+        req.channel_id, req.message, mode=req.mode, category=req.category,
+        home=_home(req), home_label=req.home_city[:60],
     )
     return {
         "suppressed": result.suppressed,
@@ -106,6 +118,9 @@ class PlanRequest(BaseModel):
     transcript: str          # the recent multi-person chat the bot collected
     guild_id: str = ""       # "" → the legacy/single-tenant catalog
     user_id: str = ""        # ML Layer 1: personalise by the requester's vote history
+    home_lat: Optional[float] = None   # the server's home city (use case 35)
+    home_lng: Optional[float] = None
+    home_city: str = ""
 
 
 @app.post("/plan")
@@ -113,7 +128,8 @@ def plan(req: PlanRequest, x_tenant_token: Optional[str] = TenantToken):
     """Group planning: chat transcript -> synthesized request + a shortlist."""
     authorize(req.guild_id, x_tenant_token, need=SCOPE_READ)
     result = get_service(req.guild_id).plan(
-        req.channel_id, req.transcript, user_id=req.user_id
+        req.channel_id, req.transcript, user_id=req.user_id,
+        home=_home(req), home_label=req.home_city[:60],
     )
     return {
         "request": result.request,

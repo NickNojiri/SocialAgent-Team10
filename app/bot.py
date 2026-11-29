@@ -904,6 +904,7 @@ async def call_recommend(channel_id: int, message: str, mode: str, guild_id: str
         "message": message,
         "mode": mode,
         "guild_id": guild_id,
+        **await _home_fields(guild_id),
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(
@@ -913,6 +914,23 @@ async def call_recommend(channel_id: int, message: str, mode: str, guild_id: str
         return resp.json()
 
 
+async def _home_fields(guild_id: str) -> dict:
+    """The server's home city from /setup, so suggestions rank and show distance from
+    it (use case 35). Empty when it isn't set or the lookup fails: ranking then uses
+    relevance and votes only."""
+    if not guild_id:
+        return {}
+    try:
+        settings = await setup_wizard.settings_for(guild_id) or {}
+    except Exception as exc:
+        log.debug(f"[recommend] no home city for ranking: {exc}")
+        return {}
+    lat, lng = settings.get("home_lat"), settings.get("home_lng")
+    if lat is None or lng is None:
+        return {}
+    return {"home_lat": lat, "home_lng": lng, "home_city": settings.get("home_city") or ""}
+
+
 async def call_plan(channel_id: int, transcript: str, guild_id: str = "", user_id: str = "") -> dict:
     """Ask the recommend service to synthesize the group's request + a shortlist."""
     payload = {
@@ -920,6 +938,7 @@ async def call_plan(channel_id: int, transcript: str, guild_id: str = "", user_i
         "transcript": transcript,
         "guild_id": guild_id,
         "user_id": user_id,   # ML: personalise results by requester's vote history
+        **await _home_fields(guild_id),
     }
     async with httpx.AsyncClient(timeout=120.0) as client:
         resp = await client.post(

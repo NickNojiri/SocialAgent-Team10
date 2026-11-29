@@ -171,3 +171,19 @@ class TestMentionSafety:
 
 async def _noop():
     return None
+
+
+async def test_home_fields_come_from_setup_and_are_empty_without_a_city(monkeypatch):
+    """Use case 35: /plan and suggestions carry the server's home city when /setup saved one."""
+    async def with_city(guild_id, *, fresh=False):
+        return {"home_city": "Long Beach, CA", "home_lat": 33.77, "home_lng": -118.19}
+
+    monkeypatch.setattr(setup_wizard, "settings_for", with_city)
+    assert await bot._home_fields("99") == {"home_lat": 33.77, "home_lng": -118.19, "home_city": "Long Beach, CA"}
+    assert await bot._home_fields("") == {}
+
+    async def unreachable(guild_id, *, fresh=False):
+        return None
+
+    monkeypatch.setattr(setup_wizard, "settings_for", unreachable)
+    assert await bot._home_fields("99") == {}

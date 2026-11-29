@@ -184,6 +184,34 @@ class Recommendation:
     distance_km: Optional[float] = None    # real-world distance from the user's origin
     pinned: bool = False                   # the chat mentioned this spot by name
     attended: bool = False                 # the group actually went (went-there loop)
+    votes: int = 0                         # "Want to go" count on the spot card
+    distance_from: str = ""                # what distance_km is measured from ("Long Beach")
+
+
+# Use case 35: with no place named in the chat, results are ranked by a blend of
+# relevance, votes and distance from the server's home city. Relevance is the
+# position after vector search (and LLM re-ranking), 1.0 for the top hit down to
+# near 0 for the last; votes add a little (ln, so 20 votes don't bury relevance);
+# distance subtracts up to HOME_DISTANCE_WEIGHT, reached at HOME_FAR_KM.
+VOTE_WEIGHT = 0.15
+HOME_DISTANCE_WEIGHT = 0.4
+HOME_FAR_KM = 40.0
+_UNKNOWN_PLACE_PENALTY = HOME_DISTANCE_WEIGHT / 2   # no coordinates: assume middling
+
+
+def blended_score(position: int, count: int, votes: int, distance_km: Optional[float],
+                  *, by_distance: bool) -> float:
+    """Higher is better. Pure, so the ranking rule is testable and explainable."""
+    from math import log1p
+
+    relevance = 1.0 - position / max(count, 1)
+    score = relevance + VOTE_WEIGHT * log1p(max(votes, 0))
+    if by_distance:
+        if distance_km is None:
+            score -= _UNKNOWN_PLACE_PENALTY
+        else:
+            score -= HOME_DISTANCE_WEIGHT * min(distance_km, HOME_FAR_KM) / HOME_FAR_KM
+    return score
 
 
 @dataclass
@@ -358,6 +386,8 @@ class RecommendationService:
         origin: Optional[tuple[float, float]] = None,
         user_id: str = "",          # ML Layer 1: personalise by voter history
         rerank: bool = True,        # ML Layer 2: LLM cross-encoder re-ranking
+        home: Optional[tuple[float, float]] = None,   # the server's home city (use case 35)
+        home_label: str = "",
     ) -> RecommendationResult:
         now = time.monotonic() if now is None else now
         auto = mode == "auto"
@@ -439,16 +469,24 @@ class RecommendationService:
         if not picked:
             return RecommendationResult(suppressed=True, reason="no relevant match")
 
-        # 5.5 Distance annotation + nearest-first (spots without coords sink last).
+        # 5.5 Distance annotation and ranking (use case 35).
+        # A place named in the chat ("near X", or the group's midpoint) is an explicit
+        # ask, so it's nearest-first (spots without coords sink last; votes break ties).
+        # Otherwise: relevance + votes, with the server's home city as a soft pull.
         if origin is not None:
-            for rec in picked:
-                if rec.lat is not None and rec.lng is not None:
-                    rec.distance_km = round(
-                        _haversine_km(origin[0], origin[1], rec.lat, rec.lng), 1
-                    )
+            self._annotate(picked, origin, "")
             picked.sort(
-                key=lambda r: (r.distance_km is None, r.distance_km or 0.0, r.distance)
+                key=lambda r: (r.distance_km is None, r.distance_km or 0.0, -r.votes, r.distance)
             )
+        else:
+            if home is not None:
+                self._annotate(picked, home, home_label)
+            # Positions and count are taken before sorting: list.sort empties the list
+            # while it runs, so len(picked) inside the key would read 0.
+            order = {id(r): i for i, r in enumerate(picked)}
+            count = len(picked)
+            picked.sort(key=lambda r: -blended_score(
+                order[id(r)], count, r.votes, r.distance_km, by_distance=home is not None))
 
         # 6. Commit spam-control state.
         self._last_post[channel_id] = now
@@ -456,7 +494,15 @@ class RecommendationService:
             recent[rec.content_hash] = now
         return RecommendationResult(recommendations=picked)
 
-    def plan(self, channel_id: str, transcript: str, *, now: Optional[float] = None, user_id: str = "") -> "PlanResult":
+    @staticmethod
+    def _annotate(recs: list[Recommendation], point: tuple[float, float], label: str) -> None:
+        for rec in recs:
+            if rec.lat is not None and rec.lng is not None:
+                rec.distance_km = round(_haversine_km(point[0], point[1], rec.lat, rec.lng), 1)
+                rec.distance_from = label
+
+    def plan(self, channel_id: str, transcript: str, *, now: Optional[float] = None, user_id: str = "",
+             home: Optional[tuple[float, float]] = None, home_label: str = "") -> "PlanResult":
         """Group-planning entry point: synthesize the group's request from a chat
         transcript, then retrieve a shortlist (reusing recommend's ranking/spam logic)."""
         request = synthesize_request(transcript, self.settings)
@@ -488,7 +534,8 @@ class RecommendationService:
         elif request.get("area"):
             origin = self._geocode(request["area"])
 
-        result = self.recommend(channel_id, query, mode="command", now=now, origin=origin, user_id=user_id)
+        result = self.recommend(channel_id, query, mode="command", now=now, origin=origin, user_id=user_id,
+                                home=home, home_label=home_label)
 
         # Name pinning: a saved spot mentioned by name in the chat ("casa loma
         # was so nice") leads the shortlist, marked as the group's own pick.
@@ -541,4 +588,12 @@ def _to_recommendation(hit: dict) -> Recommendation:
         lat=m.get("lat"),
         lng=m.get("lng"),
         attended=bool(m.get("attended")),
+        votes=_int(m.get("votes")),
     )
+
+
+def _int(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0

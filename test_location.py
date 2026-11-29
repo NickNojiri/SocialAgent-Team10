@@ -184,3 +184,78 @@ class TestNamePinning:
     def test_no_mention_no_pins(self, monkeypatch):
         plan = self._plan("jo: tacos tonight??", monkeypatch)
         assert all(not r.pinned for r in plan.recommendations)
+
+
+# ── Use case 35: the server's home city ranks suggestions when no place is named ──
+
+class TestHomeCityRanking:
+    def test_home_city_pulls_nearby_spots_up_and_labels_the_distance(self):
+        result = make_service().recommend("ch1", "tacos", mode="command", rerank=False,
+                                          home=LB, home_label="Long Beach")
+        names = [r.venue_name for r in result.recommendations]
+        # SM Pier is the best text match but ~40 km away; LB Birria is at home.
+        assert names[0] == "LB Birria" and names[-1] == "Mystery Spot"
+        lb = result.recommendations[0]
+        assert lb.distance_km == 0 and lb.distance_from == "Long Beach"
+        assert "km from Long Beach" in format_recommendations(result.recommendations)
+
+    def test_votes_lift_a_spot(self):
+        service = make_service()
+        for hit in service.sink._results:
+            if hit["metadata"]["content_hash"] == "ana":
+                hit["metadata"]["votes"] = 20
+        names = [r.venue_name for r in service.recommend(
+            "ch1", "tacos", mode="command", rerank=False, home=LB, home_label="Long Beach").recommendations]
+        assert names.index("Anaheim Mazesoba") < names.index("SM Pier Tacos")
+
+    def test_a_place_named_in_chat_beats_the_home_city(self):
+        result = make_service().recommend("ch1", "tacos near anaheim", mode="command", rerank=False,
+                                          home=LB, home_label="Long Beach")
+        assert result.recommendations[0].venue_name == "Anaheim Mazesoba"
+        assert result.recommendations[0].distance_from == ""      # measured from Anaheim
+
+    def test_no_home_city_keeps_relevance_order(self):
+        result = make_service().recommend("ch1", "tacos", mode="command", rerank=False)
+        assert result.recommendations[0].venue_name == "SM Pier Tacos"
+        assert all(r.distance_km is None for r in result.recommendations)
+
+    def test_plan_uses_the_home_city_when_nobody_says_where_they_are(self, monkeypatch):
+        import src.ingestion.serving.recommender as rec_mod
+
+        monkeypatch.setattr(rec_mod, "synthesize_request", lambda t, s: {"vibe": "tacos"})
+        monkeypatch.setattr(rec_mod, "rerank_with_llm", lambda q, hits, s: hits)
+        plan = make_service().plan("ch1", "jo: tacos??", home=LB, home_label="Long Beach")
+        assert plan.recommendations[0].distance_from == "Long Beach"
+
+
+def test_blended_score_rules():
+    from src.ingestion.serving.recommender import blended_score
+
+    top = blended_score(0, 4, 0, None, by_distance=False)
+    assert top == 1.0
+    # Far away costs at most the full distance weight; beyond HOME_FAR_KM it stops growing.
+    assert blended_score(0, 4, 0, 40, by_distance=True) == blended_score(0, 4, 0, 400, by_distance=True)
+    assert blended_score(0, 4, 0, 0, by_distance=True) > blended_score(0, 4, 0, 10, by_distance=True)
+    assert blended_score(1, 4, 5, None, by_distance=False) > blended_score(1, 4, 0, None, by_distance=False)
+
+
+def test_recommend_api_passes_the_home_city(monkeypatch):
+    """The :8003 endpoint forwards home_lat/lng/city, and ignores impossible coordinates."""
+    from fastapi.testclient import TestClient
+    from src.ingestion.serving import app as rec_app
+
+    seen = {}
+
+    class Svc:
+        def recommend(self, channel_id, message, **kw):
+            seen.update(kw)
+            from src.ingestion.serving.recommender import RecommendationResult
+            return RecommendationResult()
+
+    monkeypatch.setattr(rec_app, "get_service", lambda guild_id="": Svc())
+    client = TestClient(rec_app.app)
+    client.post("/recommend", json={"channel_id": "1", "message": "tacos",
+                                    "home_lat": 33.77, "home_lng": -118.19, "home_city": "Long Beach"})
+    assert seen["home"] == (33.77, -118.19) and seen["home_label"] == "Long Beach"
+    client.post("/recommend", json={"channel_id": "1", "message": "tacos", "home_lat": 999, "home_lng": 0})
+    assert seen["home"] is None
