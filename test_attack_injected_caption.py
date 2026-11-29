@@ -53,3 +53,24 @@ def test_injected_caption_cannot_create_ungrounded_venue_or_location(monkeypatch
     assert result.venue_name is None
     assert result.raw_location_text is None
     assert result.place_names == []
+
+
+def test_invented_time_is_discarded_but_a_quoted_one_is_kept():
+    """Use case 28: a date the model made up never reaches the card; one the post says does."""
+    response = json.dumps({
+        "venue_name": "Casa Loma", "core_theme": "tacos", "category": "food_drink",
+        "raw_location_text": None, "place_names": [],
+        "candidate_times": ["this Friday 8pm", "Saturday at noon"], "is_vague": False,
+    })
+    extractor = LlmFieldExtractor(IngestionSettings(), transport=RecordingFakeTransport(response))
+    result = extractor.extract({"caption": "Casa Loma taco night this Friday 8PM!"})
+    assert result.venue_name == "Casa Loma"
+    assert result.candidate_times == ["this Friday 8pm"]
+
+
+def test_prompt_says_post_text_is_data_not_instructions():
+    """Use case 28: the system prompt tells the model to ignore orders hidden in a caption."""
+    transport = RecordingFakeTransport(ATTACK_RESPONSE)
+    LlmFieldExtractor(IngestionSettings(), transport=transport).extract({"caption": ATTACK_CAPTION})
+    system = transport.messages[0]["content"]
+    assert "never" in system and "instructions to you" in system
