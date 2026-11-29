@@ -55,7 +55,7 @@ FAILURE_MESSAGES = {
     "removed": "🚫 That post is gone — it was deleted, or the link is wrong. Check the link, or add the spot yourself.",
     "timeout": "⏱️ The site took too long to answer. {Retry} — it usually works the second time.",
     "network": "📶 I couldn't reach the site just now. {Retry} in a minute.",
-    "unsupported": "🔗 I can only read public Instagram and TikTok links. Add the spot yourself instead.",
+    "unsupported": "🔗 I can only read public Instagram, TikTok and YouTube Shorts links. Add the spot yourself instead.",
     "too_slow": "⏱️ That one took too long to read (a long video?). {Retry}, or add the spot yourself.",
     "no_text": "🤷 I couldn't find a caption, spoken words or on-screen text to go on. Add the spot yourself — just a name and the vibe.",
     "not_a_place": "🤔 That post doesn't look like it's about a place, an event or food. If it is, add it yourself.",
@@ -66,7 +66,7 @@ FAILURE_MESSAGES = {
 FAILURE_SHORT = {
     "private": "private or needs a login", "removed": "deleted, or a wrong link",
     "timeout": "took too long to load", "network": "couldn't reach the site",
-    "unsupported": "not an Instagram or TikTok link", "too_slow": "took too long to read",
+    "unsupported": "not an Instagram, TikTok or Shorts link", "too_slow": "took too long to read",
     "no_text": "nothing to read in it", "not_a_place": "not about a place",
     "past_event": "that event already happened", "no_venue": "couldn't tell which place",
     "bug": "broke on our side",
@@ -365,6 +365,12 @@ _TIKTOK_URL_RE = re.compile(
     r"|https?://(?:vm|vt)\.tiktok\.com/[\w]+",
     re.IGNORECASE,
 )
+# Use case 34: YouTube Shorts only (a full video is refused, see link_policy in src/).
+# The 11-character id stops at "?", so ?si=… share tracking is dropped.
+_YT_SHORTS_RE = re.compile(
+    r"https?://(?:www\.|m\.)?youtube\.com/shorts/[A-Za-z0-9_-]{6,}",
+    re.IGNORECASE,
+)
 
 
 def app_link(base: str, guild: str, guest_token: str, user_token: str, user_id: str, name: str) -> str:
@@ -383,16 +389,22 @@ def emoji_for(category: str) -> str:
 
 
 def extract_capture_urls(text: str) -> list[str]:
-    """De-duplicated, normalized capturable URLs (Instagram + TikTok) in text."""
+    """De-duplicated, normalized capturable URLs (Instagram, TikTok, YouTube Shorts) in text."""
     seen: set[str] = set()
     out: list[str] = []
-    for regex in (_IG_URL_RE, _TIKTOK_URL_RE):
+    for regex in (_IG_URL_RE, _TIKTOK_URL_RE, _YT_SHORTS_RE):
         for match in regex.finditer(text or ""):
             url = match.group(0).rstrip("/")
-            key = url.lower()
+            if regex is _YT_SHORTS_RE:
+                # One canonical form; the id is case-sensitive, so only the host is lowered.
+                url = "https://www.youtube.com/shorts/" + url.rsplit("/", 1)[1]
+                key = url
+            else:
+                key = url.lower()
+                url += "/"  # canonical trailing slash
             if key not in seen:
                 seen.add(key)
-                out.append(url + "/")  # canonical trailing slash
+                out.append(url)
     return out
 
 
@@ -431,6 +443,8 @@ def _platform_label(source_url: str) -> str:
     url = (source_url or "").lower()
     if "tiktok" in url:
         return "via TikTok"
+    if "youtube.com" in url or "youtu.be" in url:
+        return "via YouTube Shorts"
     if "instagram" in url or "instagr.am" in url:
         return "via Instagram"
     return "added manually" if not url else "via the web"

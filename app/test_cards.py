@@ -272,3 +272,11 @@ def test_app_link_keeps_the_token_in_the_fragment():
     frag = parse_qs(parts.fragment)
     assert frag["t"] == ["guest"] and frag["v"] == ["mine"] and frag["u"] == ["42"] and frag["r"] == ["member"]
     assert len(frag["n"][0]) <= 40
+
+
+def test_youtube_shorts_links_are_captured_and_full_videos_are_not():
+    """Use case 34: a Shorts link is captured in one canonical form; a regular video isn't."""
+    text = ("https://youtube.com/shorts/aBc123XyZ_9?si=track and again "
+            "https://m.youtube.com/shorts/aBc123XyZ_9/ plus https://www.youtube.com/watch?v=zzzzzzzzzzz")
+    assert cards.extract_capture_urls(text) == ["https://www.youtube.com/shorts/aBc123XyZ_9"]
+    assert cards._platform_label("https://www.youtube.com/shorts/aBc123XyZ_9") == "via YouTube Shorts"

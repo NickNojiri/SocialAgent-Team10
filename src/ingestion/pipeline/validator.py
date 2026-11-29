@@ -73,7 +73,7 @@ def build_record(
     if picker is not None:
         extractor_tag += f"+{picker.name}"
 
-    platform = raw.platform if raw.platform in ("instagram", "tiktok", "generic") else "generic"
+    platform = raw.platform if raw.platform in ("instagram", "tiktok", "youtube", "generic") else "generic"
     provenance = {
         "source_url": raw.source_url,
         "platform": platform,

@@ -111,10 +111,16 @@ Phase 1 feature, and it is the number the whole semester's reliability story res
 - [ ] **Done when:** a pasted non-supported link is refused instantly, with a test.
 
 **#33 TikTok + YouTube Shorts capture (100)**
-- [ ] Move the TikTok extractor from test pages to live pages (`test_tiktok.py` is your
-      starting point).
-- [ ] Add YouTube Shorts as a third source behind the same fetch interface from #2.
-- [ ] **Done when:** one TikTok and one Short each produce a spot card end to end.
+- [x] Move the TikTok extractor from test pages to live pages (`test_tiktok.py` is your
+      starting point). It now reads the record live pages embed
+      (`__UNIVERSAL_DATA_FOR_REHYDRATION__`, older `SIGI_STATE`): full caption, handle,
+      place tag; og: tags stay the fallback.
+- [x] Add YouTube Shorts as a third source behind the same fetch interface from #2
+      (`extractors/youtube.py`; the bot picks up `youtube.com/shorts/…` links).
+- [ ] **Done when:** one TikTok and one Short each produce a spot card end to end. Offline
+      this passes on fixture pages (`test_youtube_shorts.py`); still to do is one real
+      TikTok and one real Short pasted into Discord, on a teammate's machine. The fixture
+      page shapes are written from the current markup and need that live check.
 
 ---
 

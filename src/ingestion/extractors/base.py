@@ -28,8 +28,10 @@ def select_extractor(url: str) -> BaseExtractor:
     from src.ingestion.extractors.generic import GenericExtractor
     from src.ingestion.extractors.instagram import InstagramExtractor
     from src.ingestion.extractors.tiktok import TikTokExtractor
+    from src.ingestion.extractors.youtube import YouTubeShortsExtractor
 
-    for extractor in (InstagramExtractor(), TikTokExtractor(), GenericExtractor()):
+    for extractor in (InstagramExtractor(), TikTokExtractor(), YouTubeShortsExtractor(),
+                      GenericExtractor()):
         if extractor.claims(url):
             return extractor
     return GenericExtractor()
