@@ -155,6 +155,7 @@ per-guild counts).
 | `IMPORT_BATCH` / `IMPORT_INTERVAL_S` / `IMPORT_MAX_ACTIVE` | Instagram import drip: links per batch (3), seconds between batches (20), and captures that may already be running before a batch waits (1) |
 | `PLACE_PICKER_MODEL` | folder of the trained M2 place picker (e.g. `data/models/reranker_v5_tune_e5_frac1.0`); needs `pip install torch transformers`. Unset = rules only. Check it first: `python -m src.ingestion.pipeline.place_picker --model <folder> --split dev` |
 | `IMPORT_DB` | where waiting import links are kept (default `data/imports.json`; `off` keeps them in memory only) |
+| `SECURITY_ALERT_<KIND>` / `SECURITY_LOG` / `SECURITY_ALERT_WEBHOOK` | security-spike thresholds per 5 minutes, the event log, and an optional Discord webhook for alerts — see [INCIDENT_RUNBOOK.md](INCIDENT_RUNBOOK.md) |
 
 Full list: `README.md` → Configuration.
 

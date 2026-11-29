@@ -119,13 +119,17 @@ no mentions (`AllowedMentions.none()`).
 ### Phase 4 — Nov 17 – Dec 11 (100 pts)
 
 **#32 Abuse & intrusion monitoring ★ (100)**
-- [ ] Log security events: refused authorizations, rate-limit hits, blocked hosts, unusual
+- [x] Log security events: refused authorizations, rate-limit hits, blocked hosts, unusual
       capture volume. Event text only — never token material, never raw credentials.
-- [ ] Alert on spikes; add a panel to the operations dashboard (Nick's #29).
-- [ ] Write the incident runbook: what to do when a key leaks, when one server is abused,
+      (`serving/security_events.py`, `data/security_events.jsonl`)
+- [x] Alert on spikes; add a panel to the operations dashboard (Nick's #29).
+      (/dash → Security; optional `SECURITY_ALERT_WEBHOOK`)
+- [x] Write the incident runbook: what to do when a key leaks, when one server is abused,
       who is told, in what order, and how a rotation is announced.
+      ([`INCIDENT_RUNBOOK.md`](../INCIDENT_RUNBOOK.md))
 - [ ] **Done when:** a simulated abuse run raises an alert you can point at, and the team
-      walks the runbook end to end once.
+      walks the runbook end to end once. The alert half: `python scripts/simulate_abuse.py`
+      and `test_security_events.py`. The walk-through is still to do.
 
 ---
 

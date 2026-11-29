@@ -37,6 +37,7 @@ from src.ingestion.pipeline.summarizer import describe_frames, describe_post, pl
 from src.ingestion.serving import capture_stats
 from src.ingestion.serving import forget as data_purge
 from src.ingestion.serving import link_policy
+from src.ingestion.serving import security_events
 from src.ingestion.serving.capture_limits import (
     CaptureRateLimitExceeded,
     CaptureRateLimiter,
@@ -84,6 +85,19 @@ async def _lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="SocialAgent Admin", lifespan=_lifespan)
+
+# Security events and spike alerts (use case 33, serving/security_events.py).
+_security = security_events.from_env()
+
+
+@app.middleware("http")
+async def _count_refusals(request, call_next):
+    """Every 403 on the API is a refused authorization: counted, never its token."""
+    response = await call_next(request)
+    if response.status_code == 403 and request.url.path.startswith("/api/"):
+        _security.record("auth_refused", guild_id=request.query_params.get("guild_id", ""),
+                         path=f"{request.method} {request.url.path}", reason="403")
+    return response
 
 # Speed/quality knobs, tunable from .env without code changes. Capture time is
 # dominated by three stages: page render (SETTLE_TIMEOUT_MS), Whisper on CPU
@@ -369,6 +383,9 @@ def _ingest_urls(body: IngestBody) -> list[str]:
         # Internal targets first (T3), then the platform allowlist (use case 29).
         reason = _internal_target(u) or link_policy.refusal_reason(u)
         if reason:
+            # The host only, never the full link: a path or query can carry anything.
+            _security.record("blocked_host", guild_id=body.guild_id, path="capture",
+                             reason=f"{link_policy._host(u) or 'no host'}: {reason}")
             raise HTTPException(400, f"refusing to capture {u[:80]!r}: {reason}")
     return urls
 
@@ -485,6 +502,7 @@ async def ingest(body: IngestBody, x_tenant_token: str | None = TenantToken):
     urls = _ingest_urls(body)
     _check_capture_rate(body)
     _capture_limits.record(body.guild_id, body.user_id)
+    _security.record("capture", guild_id=body.guild_id, path="capture")
     return await _run_ingest(urls, body.guild_id)
 
 
@@ -543,6 +561,8 @@ def _check_capture_rate(body: IngestBody) -> None:
             body.user_id,
             exc.limit_name,
         )
+        _security.record("rate_limited", guild_id=body.guild_id, path="capture",
+                         reason=f"{exc.limit_name} limit")
         raise HTTPException(
             429,
             f"capture rate limit exceeded ({exc.limit_name})",
@@ -567,6 +587,7 @@ async def create_job(body: IngestBody, x_tenant_token: str | None = TenantToken)
         raise HTTPException(429, f"capture queue is full — {exc}")
     if not duplicate:
         _capture_limits.record(body.guild_id, body.user_id)
+        _security.record("capture", guild_id=body.guild_id, path="capture")
     return {"job_id": job.id, "state": job.state, "duplicate": duplicate}
 
 
@@ -1497,6 +1518,8 @@ def stats():
         "time_to_card": _time_to_card.summary(),
         # #29: the last 14 days, from both logs — is it getting better or worse?
         "trend": capture_stats.daily_trend(capture_rows or [], card_rows),
+        # Use case 33: security events per kind (last 5 min / hour) and recent alerts.
+        "security": _security.summary(),
     }
 
 
@@ -1963,6 +1986,19 @@ async function load(){
     qchip(true, lim('per server',L.server)),
     qchip(true, lim('daily',L.daily)),
   ].join('');
+
+  // Use case 33: security events, counts only; an alert row turns the panel red.
+  const sec=d.security;
+  if(sec&&sec.counts){
+    const names={auth_refused:'refused authorizations',rate_limited:'rate-limit hits',blocked_host:'blocked links',capture:'accepted captures'};
+    const rows=Object.entries(sec.counts).map(([k,v])=>{
+      const hot=v.threshold&&v.last_5m>=v.threshold;
+      return `<tr${hot?' class="bad-n"':''}><td>${esc(names[k]||k)}</td><td class="num">${v.last_5m}</td><td class="num">${v.last_1h}</td><td class="num">${v.threshold||'off'}</td></tr>`;
+    }).join('');
+    const alerts=(sec.alerts||[]).map(a=>`<li class="bad-n">🚨 ${new Date(a.ts*1000).toLocaleTimeString()} — ${a.count} ${esc(names[a.kind]||a.kind)} in 5 min (threshold ${a.threshold})</li>`).join('');
+    document.getElementById('security').outerHTML=`<div id="security">${alerts?`<ul>${alerts}</ul>`:'<p class="empty">no alerts</p>'}
+      <table><tr><th scope="col">event</th><th scope="col" class="num">5 min</th><th scope="col" class="num">1 hour</th><th scope="col" class="num">alert at (5 min)</th></tr>${rows}</table></div>`;
+  }
 
   document.getElementById('feed').innerHTML=(d.captures||[]).map(c=>{
     const when=new Date(c.ts*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
