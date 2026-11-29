@@ -179,6 +179,15 @@ async def on_message(message: discord.Message):
         await handle_reel_capture(message, urls)
         return
 
+    # A shortened link (bit.ly…) where we'd capture: say why it's skipped (use case 29)
+    # instead of staying silent. Nothing is fetched.
+    if cards.shortened_links(message.content or ""):
+        if message.channel.id in MUTED_CHANNELS:
+            return
+        if message.guild is None or await setup_wizard.captures_here(message):
+            await message.reply(cards.SHORT_LINK_REPLY, mention_author=False)
+        return
+
     # A DM with no link → gentle onboarding so the user knows what to do.
     if message.guild is None:
         await message.channel.send(embed=_welcome_embed())

@@ -201,6 +201,12 @@ async def test_a_captured_card_shows_distance_from_the_servers_city(monkeypatch)
 
 def test_platform_label_from_source_url():
     assert cards._platform_label("https://www.tiktok.com/@x/video/1") == "via TikTok"
+
+
+def test_shortened_links_are_spotted_but_platform_links_are_not():
+    text = "see https://bit.ly/x, https://www.tinyurl.com/y and https://www.instagram.com/reel/A1/ bit.ly/z"
+    assert cards.shortened_links(text) == ["bit.ly", "www.tinyurl.com"]
+    assert cards.shortened_links("https://vm.tiktok.com/ZMabc/") == []
     assert cards._platform_label("https://www.instagram.com/reel/X/") == "via Instagram"
     assert cards._platform_label("") == "added manually"
 

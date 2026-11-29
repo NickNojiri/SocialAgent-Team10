@@ -410,7 +410,7 @@ def test_followups_needs_write_scope(client):
 def test_ingest_without_token_rejected(client):
     r = client.post(
         "/api/ingest",
-        json={"urls": ["https://x.test/1"], "guild_id": MINE, "user_id": ME},
+        json={"urls": ["https://www.instagram.com/reel/t1"], "guild_id": MINE, "user_id": ME},
     )
     assert r.status_code == 403
 
@@ -418,14 +418,14 @@ def test_ingest_without_token_rejected(client):
 def test_ingest_with_other_guilds_token_rejected(client):
     r = client.post(
         "/api/ingest",
-        json={"urls": ["https://x.test/1"], "guild_id": THEIRS, "user_id": ME},
+        json={"urls": ["https://www.instagram.com/reel/t1"], "guild_id": THEIRS, "user_id": ME},
         headers=hdr(mint_token(MINE, user_id=ME)),
     )
     assert r.status_code == 403
 
 
 def test_job_submit_requires_token(client):
-    body = {"urls": ["https://x.test/1"], "guild_id": MINE, "user_id": ME}
+    body = {"urls": ["https://www.instagram.com/reel/t1"], "guild_id": MINE, "user_id": ME}
     assert client.post("/api/jobs", json=body).status_code == 403
     assert client.post(
         "/api/jobs",
@@ -436,7 +436,7 @@ def test_job_submit_requires_token(client):
 
 def test_capture_user_identity_is_signed(client):
     """Changing user_id must invalidate the token instead of selecting a fresh counter."""
-    body = {"urls": ["https://x.test/1"], "guild_id": MINE, "user_id": YOU}
+    body = {"urls": ["https://www.instagram.com/reel/t1"], "guild_id": MINE, "user_id": YOU}
     response = client.post(
         "/api/jobs", json=body, headers=hdr(mint_token(MINE, user_id=ME))
     )
@@ -451,7 +451,7 @@ def test_job_status_only_readable_by_its_tenant(client, monkeypatch):
     monkeypatch.setattr(admin, "_jobs", JobQueue(fake))
     resp = client.post(
         "/api/jobs",
-        json={"urls": ["https://x.test/1"], "guild_id": MINE, "user_id": ME},
+        json={"urls": ["https://www.instagram.com/reel/t1"], "guild_id": MINE, "user_id": ME},
         headers=hdr(mint_token(MINE, user_id=ME)),
     )
     assert resp.status_code == 202
@@ -484,8 +484,8 @@ def test_per_user_capture_limit_returns_retry_after(client, monkeypatch, caplog)
     )
     token = mint_token(MINE, user_id=ME)
 
-    assert _submit_capture(client, "https://x.test/1").status_code == 202
-    response = _submit_capture(client, "https://x.test/2")
+    assert _submit_capture(client, "https://www.instagram.com/reel/t1").status_code == 202
+    response = _submit_capture(client, "https://www.instagram.com/reel/t2")
 
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "600"
@@ -500,8 +500,8 @@ def test_per_server_capture_limit_returns_retry_after(client, monkeypatch):
         CaptureRateLimiter(server_limit=1, server_window_s=3600),
     )
 
-    assert _submit_capture(client, "https://x.test/1", ME).status_code == 202
-    response = _submit_capture(client, "https://x.test/2", YOU)
+    assert _submit_capture(client, "https://www.instagram.com/reel/t1", ME).status_code == 202
+    response = _submit_capture(client, "https://www.instagram.com/reel/t2", YOU)
 
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "3600"
@@ -515,8 +515,8 @@ def test_daily_server_capture_limit_returns_retry_after(client, monkeypatch):
         CaptureRateLimiter(daily_limit=1, daily_window_s=86400),
     )
 
-    assert _submit_capture(client, "https://x.test/1", ME).status_code == 202
-    response = _submit_capture(client, "https://x.test/2", YOU)
+    assert _submit_capture(client, "https://www.instagram.com/reel/t1", ME).status_code == 202
+    response = _submit_capture(client, "https://www.instagram.com/reel/t2", YOU)
 
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "86400"
@@ -539,10 +539,10 @@ def test_one_servers_flood_cannot_spend_another_servers_limit(client, monkeypatc
     monkeypatch.setattr(admin, "_capture_limits", CaptureRateLimiter(server_limit=2))
 
     flood = [
-        _submit_capture(client, f"https://x.test/flood/{i}", guild_id=MINE).status_code
+        _submit_capture(client, f"https://www.instagram.com/reel/tflood/{i}", guild_id=MINE).status_code
         for i in range(3)
     ]
-    neighbor = _submit_capture(client, "https://x.test/neighbor", guild_id=THEIRS)
+    neighbor = _submit_capture(client, "https://www.instagram.com/reel/tneighbor", guild_id=THEIRS)
 
     assert flood == [202, 202, 429]
     assert neighbor.status_code == 202
@@ -561,11 +561,11 @@ def test_a_duplicate_paste_does_not_use_up_a_slot(client, monkeypatch):
     monkeypatch.setattr(admin, "_jobs", JobQueue(slow))
     monkeypatch.setattr(admin, "_capture_limits", CaptureRateLimiter(user_limit=1))
 
-    first = _submit_capture(client, "https://x.test/1")
-    again = _submit_capture(client, "https://x.test/1")
+    first = _submit_capture(client, "https://www.instagram.com/reel/t1")
+    again = _submit_capture(client, "https://www.instagram.com/reel/t1")
     assert (first.status_code, again.status_code) == (202, 202)
     assert again.json()["duplicate"] is True
-    assert _submit_capture(client, "https://x.test/2").status_code == 429   # the one real slot
+    assert _submit_capture(client, "https://www.instagram.com/reel/t2").status_code == 429   # the one real slot
 
 
 def test_a_full_queue_does_not_use_up_a_slot(client, monkeypatch):
@@ -582,14 +582,14 @@ def test_a_full_queue_does_not_use_up_a_slot(client, monkeypatch):
     limits = CaptureRateLimiter(user_limit=10)
     monkeypatch.setattr(admin, "_capture_limits", limits)
 
-    codes = [_submit_capture(client, f"https://x.test/{i}").status_code for i in range(4)]
+    codes = [_submit_capture(client, f"https://www.instagram.com/reel/t{i}").status_code for i in range(4)]
     assert codes[:2] == [202, 202] and codes[2:] == [429, 429]
     # only the two accepted captures were charged
     assert len(limits._users[(MINE, ME)]) == 2
 
 
 def test_a_server_capture_must_name_its_user(client):
-    body = {"urls": ["https://x.test/1"], "guild_id": MINE}
+    body = {"urls": ["https://www.instagram.com/reel/t1"], "guild_id": MINE}
     assert client.post("/api/jobs", json=body, headers=hdr(mint_token(MINE))).status_code == 400
     assert client.post("/api/ingest", json=body, headers=hdr(mint_token(MINE))).status_code == 400
 
@@ -600,7 +600,7 @@ def test_the_sync_path_is_rate_limited_too(client, monkeypatch):
 
     monkeypatch.setattr(admin, "_run_ingest", fake_ingest)
     monkeypatch.setattr(admin, "_capture_limits", CaptureRateLimiter(user_limit=1))
-    body = {"urls": ["https://x.test/1"], "guild_id": MINE, "user_id": ME}
+    body = {"urls": ["https://www.instagram.com/reel/t1"], "guild_id": MINE, "user_id": ME}
     token = hdr(mint_token(MINE, user_id=ME))
     assert client.post("/api/ingest", json=body, headers=token).status_code == 200
     refused = client.post("/api/ingest", json=body, headers=token)
@@ -731,7 +731,7 @@ def test_guest_link_can_read_and_rsvp(client):
     ("post", f"/api/events/{EVENT}/poll", {"slots": ["2026-11-06T19:00", "2026-11-07T12:00"]}),
     ("post", "/api/invite", {}),
     ("post", "/api/import", {"user_id": ME, "urls": ["https://www.instagram.com/reel/ABCDE12345/"]}),
-    ("post", "/api/jobs", {"urls": ["https://x.test/1"], "user_id": ME}),
+    ("post", "/api/jobs", {"urls": ["https://www.instagram.com/reel/t1"], "user_id": ME}),
     ("post", "/api/forget", {"confirm": MINE}),
     ("put", "/api/settings", {"home_city": "Long Beach, CA"}),
 ])

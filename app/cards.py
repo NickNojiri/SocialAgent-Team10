@@ -396,6 +396,32 @@ def extract_capture_urls(text: str) -> list[str]:
     return out
 
 
+# Use case 29: shortened links are never followed, because the bot can't tell where
+# they lead without fetching them. Mirrors link_policy.SHORTENER_HOSTS in src/.
+SHORTENER_HOSTS = frozenset({
+    "bit.ly", "bitly.com", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd",
+    "buff.ly", "rebrand.ly", "cutt.ly", "shorturl.at", "tiny.cc", "rb.gy",
+    "lnkd.in", "s.id", "t.ly", "v.gd", "shorte.st", "adf.ly", "bl.ink",
+})
+_ANY_URL_RE = re.compile(r"https?://([^/\s<>\"'?#:]+)", re.IGNORECASE)
+
+SHORT_LINK_REPLY = (
+    "🔗 I don't open shortened links (bit.ly, tinyurl and the like), because I can't tell "
+    "where they go without following them. Paste the full Instagram, TikTok or YouTube "
+    "Shorts link instead."
+)
+
+
+def shortened_links(text: str) -> list[str]:
+    """Hosts of shortened links in `text` (e.g. ["bit.ly"]), in order, de-duplicated."""
+    out: list[str] = []
+    for match in _ANY_URL_RE.finditer(text or ""):
+        host = match.group(1).rstrip(".").lower()
+        if any(host == d or host.endswith("." + d) for d in SHORTENER_HOSTS) and host not in out:
+            out.append(host)
+    return out
+
+
 def extract_ig_urls(text: str) -> list[str]:
     """Instagram-only subset (kept for existing callers/tests)."""
     return [u for u in extract_capture_urls(text) if "instagram.com" in u.lower()]

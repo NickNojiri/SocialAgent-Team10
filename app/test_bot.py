@@ -65,6 +65,28 @@ class TestOnMessageRouting:
         await bot.on_message(make_message("https://www.tiktok.com/@u/video/123456789"))
         assert len(calls) == 1 and "tiktok" in calls[0][0]
 
+    async def test_shortened_link_is_refused_with_a_reason(self, monkeypatch):
+        """Use case 29: bit.ly is never followed; the user is told why, and nothing is captured."""
+        calls = self._patch_capture(monkeypatch)
+        msg = make_message("try this https://bit.ly/3xYz9 spot")
+        replies = []
+
+        async def reply(text, **kwargs):
+            replies.append((text, kwargs))
+
+        msg.reply = reply
+        await bot.on_message(msg)
+        assert calls == []
+        assert len(replies) == 1 and "shortened links" in replies[0][0]
+        assert replies[0][1].get("mention_author") is False
+
+    async def test_shortened_link_in_muted_channel_stays_silent(self, monkeypatch):
+        self._patch_capture(monkeypatch)
+        monkeypatch.setattr(bot, "MUTED_CHANNELS", {42})
+        msg = make_message("https://tinyurl.com/abc", channel_id=42)
+        msg.reply = None  # would raise if called
+        await bot.on_message(msg)
+
     async def test_muted_channel_is_skipped(self, monkeypatch):
         calls = self._patch_capture(monkeypatch)
         monkeypatch.setattr(bot, "MUTED_CHANNELS", {42})

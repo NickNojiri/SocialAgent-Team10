@@ -36,6 +36,7 @@ from src.ingestion.pipeline.orchestrator import IngestionPipeline, result_line
 from src.ingestion.pipeline.summarizer import describe_frames, describe_post, plain_title, summarize_place
 from src.ingestion.serving import capture_stats
 from src.ingestion.serving import forget as data_purge
+from src.ingestion.serving import link_policy
 from src.ingestion.serving.capture_limits import (
     CaptureRateLimitExceeded,
     CaptureRateLimiter,
@@ -365,7 +366,8 @@ def _ingest_urls(body: IngestBody) -> list[str]:
     if bad:
         raise HTTPException(400, f"only http(s) URLs are ingestible, got: {bad[0][:80]!r}")
     for u in urls:
-        reason = _internal_target(u)
+        # Internal targets first (T3), then the platform allowlist (use case 29).
+        reason = _internal_target(u) or link_policy.refusal_reason(u)
         if reason:
             raise HTTPException(400, f"refusing to capture {u[:80]!r}: {reason}")
     return urls
