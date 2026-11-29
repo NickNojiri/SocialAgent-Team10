@@ -717,7 +717,7 @@ def test_failed_jobs_endpoint_is_tenant_scoped(monkeypatch):
     with TestClient(admin.app) as client:
         job_id = client.post(
             "/api/jobs",
-            json={"urls": ["https://x.test/1"], "guild_id": "g1", "user_id": "u1"},
+            json={"urls": ["https://www.instagram.com/reel/JOB1test/"], "guild_id": "g1", "user_id": "u1"},
             headers=submit,
         ).json()["job_id"]
         _wait_done(client, job_id, headers=mine)
@@ -726,7 +726,7 @@ def test_failed_jobs_endpoint_is_tenant_scoped(monkeypatch):
         assert listed.status_code == 200
         [row] = listed.json()["jobs"]
         assert row["id"] == job_id and row["attempts"] == 1
-        assert row["urls"] == ["https://x.test/1"]
+        assert row["urls"] == ["https://www.instagram.com/reel/JOB1test/"]
 
         share = {"X-Tenant-Token": mint_token("g1", scope=SCOPE_READ)}
         assert client.get("/api/jobs?guild_id=g1", headers=share).status_code == 200
@@ -762,7 +762,7 @@ def test_job_endpoints_enqueue_poll_and_finish(monkeypatch):
     with TestClient(admin.app) as client:
         resp = client.post(
             "/api/jobs",
-            json={"urls": ["https://x.test/1"], "guild_id": "g1", "user_id": "u1"},
+            json={"urls": ["https://www.instagram.com/reel/JOB1test/"], "guild_id": "g1", "user_id": "u1"},
             headers=submit,
         )
         assert resp.status_code == 202
@@ -772,7 +772,7 @@ def test_job_endpoints_enqueue_poll_and_finish(monkeypatch):
         assert job["state"] == "done"
         assert job["stage"] == "done"
         assert job["progress"] == {"done": 1, "total": 1}
-        assert job["result"]["events"][0]["id"] == "https://x.test/1"
+        assert job["result"]["events"][0]["id"] == "https://www.instagram.com/reel/JOB1test/"
         assert job["guild_id"] == "g1"
 
         assert client.get("/api/jobs/does-not-exist").status_code == 404
@@ -799,9 +799,9 @@ def test_job_endpoint_returns_429_when_the_queue_is_full(monkeypatch):
     with TestClient(admin.app) as client:
         # Distinct links: the same link twice would join the first capture
         # instead of queueing a second one (feature #25).
-        first = client.post("/api/jobs", json={"urls": ["https://x.test/1"]})   # worker takes it
-        second = client.post("/api/jobs", json={"urls": ["https://x.test/2"]})  # waits in the queue
-        third = client.post("/api/jobs", json={"urls": ["https://x.test/3"]})   # over the cap
+        first = client.post("/api/jobs", json={"urls": ["https://www.instagram.com/reel/JOB1test/"]})   # worker takes it
+        second = client.post("/api/jobs", json={"urls": ["https://www.instagram.com/reel/JOB2test/"]})  # waits in the queue
+        third = client.post("/api/jobs", json={"urls": ["https://www.instagram.com/reel/JOB3test/"]})   # over the cap
         assert (first.status_code, second.status_code, third.status_code) == (202, 202, 429)
         assert "queue is full" in third.json()["detail"]
         _wait_done(client, second.json()["job_id"])

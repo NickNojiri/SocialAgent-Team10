@@ -82,7 +82,8 @@ MINE_R = mint_token(MINE, scope=SCOPE_READ)
 MINE_ME = mint_token(MINE, user_id=ME)
 MINE_G = mint_token(MINE, scope=SCOPE_GUEST)   # an event-page invite link (ADR-0008)
 THEIRS_G = mint_token(THEIRS, scope=SCOPE_GUEST)  # another server's invite link
-URLS = ["https://x.test/1"]
+# A platform link: use case 29 refuses any other host before fetch.
+URLS = ["https://www.instagram.com/reel/BENCH1test/"]
 
 
 def run(client):
