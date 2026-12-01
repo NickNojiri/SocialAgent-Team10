@@ -24,7 +24,7 @@ from playwright.async_api import (
 )
 
 from src.ingestion.browser.text_isolation import isolate_text
-from src.ingestion.browser.url_guard import blocked_reason
+from src.ingestion.browser.url_guard import blocked_reason, guard_route
 from src.ingestion.config import IngestionSettings
 from src.ingestion.schemas.results import FetchStatus
 from src.ingestion.schemas.snapshot import PageSnapshot
@@ -84,6 +84,9 @@ class SocialSessionManager:
             locale=self.settings.locale,
         )
         try:
+            if urlparse(url).scheme in ("http", "https"):
+                # Every request and redirect hop is checked, not just the first URL (T3).
+                await context.route("**/*", guard_route)
             page = await context.new_page()
             try:
                 response = await page.goto(

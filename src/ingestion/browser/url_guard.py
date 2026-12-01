@@ -83,6 +83,60 @@ def blocked_reason(url: str, *, resolve: bool = True) -> Optional[str]:
     return None
 
 
+async def guard_route(route) -> None:
+    """Playwright route handler: every request the browser makes is checked (T3).
+
+    Checking only the pasted URL leaves a gap: a public page can redirect, or load a
+    resource from, an internal address. So:
+
+      - any request to a literal internal address or internal name is aborted;
+      - page loads (documents) also get the DNS check, and are fetched here with
+        redirects off. Chromium follows a redirect without asking the route handler
+        again (test_real_browser_redirect_hop_is_checked proved it), so the handler walks
+        the whole chain itself first, one hop at a time, and aborts if any hop is
+        internal. Only a chain that is safe all the way is handed back to Chromium.
+
+    Residual: Chromium then requests that chain again, so a server that answers
+    differently the second time could still redirect it inward. The first URL must be
+    an Instagram, TikTok or YouTube Shorts link (serving/link_policy.py), so that would
+    take an open redirect on one of those sites.
+
+    Non-http(s) requests (data:, blob:, file:// fixtures) are left to the browser; the
+    session manager decides which top-level schemes it opens at all.
+    """
+    request = route.request
+    url = request.url
+    if urlsplit(url).scheme not in ("http", "https"):
+        await route.continue_()
+        return
+    is_page = request.resource_type == "document"
+    if blocked_reason(url, resolve=is_page):
+        await route.abort("blockedbyclient")
+        return
+    if not is_page:
+        await route.continue_()
+        return
+    try:
+        response = await route.fetch(max_redirects=0)
+        hop, hop_url = response, url
+        for _ in range(MAX_REDIRECTS + 1):
+            location = hop.headers.get("location")
+            if not (300 <= hop.status < 400 and location):
+                break
+            hop_url = urljoin(hop_url, location)
+            if blocked_reason(hop_url):
+                await route.abort("blockedbyclient")
+                return
+            hop = await route.fetch(url=hop_url, max_redirects=0)
+        else:                               # more hops than MAX_REDIRECTS
+            await route.abort("blockedbyclient")
+            return
+    except Exception:                       # network failure: let the browser report it
+        await route.continue_()
+        return
+    await route.fulfill(response=response)
+
+
 def _next_hop(resp: httpx.Response, url: str) -> Optional[str]:
     if resp.is_redirect and resp.headers.get("location"):
         return urljoin(url, resp.headers["location"])
