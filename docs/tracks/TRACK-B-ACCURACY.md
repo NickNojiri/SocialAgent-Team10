@@ -140,12 +140,24 @@ unavailable until that slice is supplied.
 ### Phase 3 — Oct 27 – Nov 14 (100 pts)
 
 **#6 Place-or-not gate ★ (100)**
-- [ ] Reject a venue name that appears nowhere in caption, transcript, or location tag.
-- [ ] Replace hand-picked cutoffs with a confidence threshold calibrated on labeled data.
-- [ ] Judge it on **precision first** — never throw away a real place. Report
-      promo-rejection precision before and after.
-- [ ] **Done when:** precision is up and you can name every real place the gate dropped
-      (ideally zero).
+- [x] Reject a venue name that appears nowhere in caption, transcript, or location tag.
+      *(`normalizer.venue_grounded`, applied to every slot but the alias table. Train: drops
+      nothing — the only 3 ungrounded venues there are aliases. Dev: drops 1, a wrong one.)*
+- [x] Replace hand-picked cutoffs with a confidence threshold calibrated on labeled data.
+      *(`python scripts/calibrate_place_gate.py` sweeps the cutoff on train. Result: the
+      calibrated cutoff is **0 — no threshold**. Most missed promos have no venue at all,
+      and neither do 54 real places, so t = 0.3 already loses 10 real places for 7 promos.
+      Dev agrees (4 for 4). The rules stay; each now names itself — `vague_reason`.)*
+- [x] Judge it on **precision first** — never throw away a real place. Report
+      promo-rejection precision before and after. *(Train: **84.2% → 88.9%** (16/19 →
+      16/18), recall unchanged at 16/37. Dev: 100% → 100% (4/4 → 3/3), recall 4/14 → 3/14.
+      Two rules changed, both on train evidence: a tourism account that names a place is
+      about that place (the rule caught 0 promos on train, dropped 1 real place), and "lock
+      it down" is not hype. The dev promo lost was a tourism-board post naming a place.)*
+- [x] **Done when:** precision is up and you can name every real place the gate dropped
+      (ideally zero). *(Train drops 2, named by the script: `DalvhVkPvFf` — read as a
+      list roundup by the parser, a parsing miss, not the gate's; `Dcvw4d4MsRg` — a short
+      "is back" announcement with no extractable name, accepted. Dev drops none.)*
 
 ### Phase 4 — Nov 17 – Dec 11 (140 pts)
 

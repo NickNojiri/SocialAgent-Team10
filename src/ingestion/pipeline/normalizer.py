@@ -399,6 +399,12 @@ def normalize(raw: RawPostSnapshot, llm_extraction: Optional[LlmExtraction] = No
     if venue:
         venue = venue[:110].strip()
 
+    # Track B #6: a venue the post never names isn't one — show none and let the group
+    # say. The alias table is the exception: it maps a known handle to its real name on
+    # purpose. (Train: drops nothing; every ungrounded venue there came from an alias.)
+    if venue and venue_slot != "alias" and not venue_grounded(venue, raw):
+        venue, venue_slot = None, "none"
+
     is_vague = looks_vague(raw, venue, geo, category, candidate_times, venue_slot)
     if is_vague and venue_slot not in ("jsonld", "first_person", "alias"):
         venue = None                     # not a place (recipe, ad, list): no venue to show
@@ -1119,12 +1125,18 @@ def looks_vague(raw: RawPostSnapshot, venue, geo, category, candidate_times, slo
     """In-house stand-in for the LLM's is_vague: True when a post isn't clearly
     about a place/event, so product ads and music clips don't enter the catalog.
     Conservative — it only fires when EVERY place signal is absent."""
+    return vague_reason(raw, venue, geo, category, candidate_times, slot) is not None
+
+
+def vague_reason(raw: RawPostSnapshot, venue, geo, category, candidate_times, slot="none") -> Optional[str]:
+    """Which not-a-place rule fired (Track B #6: name every real place the gate drops,
+    and why), or None when the post is kept. looks_vague is this, as a bool."""
     caption = raw.caption or ""
     text = f"{caption} {' '.join(raw.hashtags or [])}"
     handle = (getattr(raw, "author_handle", "") or "").lstrip("@")
 
     if slot == "list":                          # a ranking / roundup — no single spot to save
-        return True
+        return "list_roundup"
 
     # "Not a place" signals strong enough to fire even if a (likely bogus) venue
     # was pulled: a cooking-instructions post, or a tourism-board account. Not when
@@ -1132,7 +1144,7 @@ def looks_vague(raw: RawPostSnapshot, venue, geo, category, candidate_times, slo
     strong_recipe = bool(_RECIPE_CTA.search(caption) or len(_QUANTITY.findall(caption)) >= 3
                          or re.search(r"\bingredient(?:e)?s?\s*[:：—-]|ingredients you(?:'|’)?ll need", caption, re.I))
     if strong_recipe and slot != "jsonld":
-        return True                      # 'sweater from @brand' in a recipe is a credit
+        return "recipe"                      # 'sweater from @brand' in a recipe is a credit
     if not raw.venue_candidate and slot not in ("jsonld", "handle_from", "first_person"):
         recipe_hits = len(set(m.group(0).lower() for m in _RECIPE_RE.finditer(caption)))
         bullet_qty = len(re.findall(r"[○●•\-]\s*\d+\s*(?:g|ml|tbsp|tsp|cup|cucharad)", caption, re.I))
@@ -1141,37 +1153,66 @@ def looks_vague(raw: RawPostSnapshot, venue, geo, category, candidate_times, slo
             re.search(r"\brecipe\b", caption, re.I)
             and re.search(r"\bingredient|receta|ingrediente\b", caption, re.I)
         ):
-            return True
-    if _TOURISM_HANDLE.match(handle):
-        return True
+            return "recipe"
+    # A tourism board naming a place is recommending that place (Track B #6: on train
+    # this rule dropped one real place and caught no promo when it fired regardless).
+    if _TOURISM_HANDLE.match(handle) and not (venue or geo.place_names):
+        return "tourism_account"
     # Real-estate / mortgage marketing that borrows food-post styling.
     if re.search(r"(realestate|realtor|homeloans?|mortgage|loanofficer|lender|dueteam)$",
                  handle, re.IGNORECASE) and not _FOOD_HINT.search(text):
-        return True
+        return "real_estate"
     if re.search(r"\b(manifesting|watch what i attract|pre-?approved|open house|"
                  r"now listed|for sale|before their lease renews?)\b", caption, re.IGNORECASE) \
             and not venue and category is EventCategory.OTHER:
-        return True
+        return "listing_language"
 
     if venue or geo.place_names or candidate_times:
-        return False
+        return None
     # No venue and no location — a short caption that is pure hype, an
     # engagement-bait teaser ("Comment LIST"), or a new-special announcement is
     # not a spot, even when it names a food ("the best no bake desserts").
     if len(caption) < 140 and re.search(
+        # No "lock it down": in a group chat that means "we're going" (Track B #6).
         r"\b(is back|back!|now open|new today|new season|limited time|last chance|"
-        r"don'?t miss|lock (?:it |them )?down|you hungry|who'?s hungry|what would you order|"
+        r"don'?t miss|you hungry|who'?s hungry|what would you order|"
         r"comment (?:below|for|['\"“]?[a-z]+['\"”]?)|tag (?:a friend|someone)|save this|"
         r"link in bio|dm (?:me |us )?for|obviously\??$|new specials?)\b",
         caption, re.IGNORECASE,
     ):
-        return True
+        return "hype_teaser"
     if category is not EventCategory.OTHER:
-        return False
+        return None
     if _AD_MARKERS.search(text):
-        return True
+        return "ad_markers"
     tags = {re.sub(r"[^a-z0-9]", "", t.lower()) for t in (raw.hashtags or [])}
-    return len(tags & _MUSIC_GENRE_TAGS) >= 2
+    return "music_clip" if len(tags & _MUSIC_GENRE_TAGS) >= 2 else None
+
+
+def _compact(text: str) -> str:
+    """Lowercase letters and digits only, accents folded: "Café Dulcé!" -> "cafedulce"."""
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKD", text or "").casefold()
+    return "".join(ch for ch in folded if ch.isalnum())
+
+
+def venue_grounded(venue: Optional[str], raw: RawPostSnapshot) -> bool:
+    """Track B #6: does the venue name appear anywhere in what the post itself says?
+
+    Spacing, punctuation, case and accents are ignored, so a name taken from a handle
+    (@casalomalb → "Casa Loma") still counts when its letters are there. The places
+    looked in: caption, transcript, on-screen text, title, description, location tag,
+    page place name, author handle, mentions and hashtags."""
+    needle = _compact(venue or "")
+    if not needle:
+        return False
+    hay = " ".join(filter(None, [
+        raw.caption, raw.transcript, raw.frame_text, raw.title, raw.description,
+        raw.location_text, raw.venue_candidate, raw.author_handle,
+        " ".join(raw.mentions or []), " ".join(raw.hashtags or []),
+    ]))
+    return needle in _compact(hay)
 
 
 def _place_from_hashtags(hashtags: list[str]) -> Optional[str]:
