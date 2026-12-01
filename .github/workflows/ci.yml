@@ -29,10 +29,16 @@ jobs:
 
       # Resolves requirements.txt (pinned top-level versions) and checks every package,
       # transitive ones included, against the PyPI advisory database.
+      # Ignored by ID, approved by Nick 2026-11-30 (docs/RELEASE_REVIEW.md R8); every other
+      # advisory still fails: chromadb PYSEC-2026-311/-3813/-3814/-3815 attack Chroma's HTTP
+      # server, which SpotBot doesn't run (it embeds Chroma via PersistentClient). No fixed
+      # release yet; drop these and bump chromadb the day one ships.
       - name: Dependency audit
         run: |
           pip install pip-audit==2.9.0
-          pip-audit -r requirements.txt --progress-spinner off
+          pip-audit -r requirements.txt --progress-spinner off \
+            --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
+            --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
 
   test:
     # Pinned, not ubuntu-latest: that moved to 26.04, where Playwright can't install Chromium
