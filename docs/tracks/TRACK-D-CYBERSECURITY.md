@@ -112,10 +112,17 @@ no mentions (`AllowedMentions.none()`).
       and every finding is closed or explicitly accepted with a reason.
 
 **#31 Dependency & supply-chain scanning (60)**
-- [ ] Automated dependency audit in CI that fails the build on a known vulnerability.
-- [ ] Pin versions; add a secret scanner so a key can never be committed.
+- [x] Automated dependency audit in CI that fails the build on a known vulnerability.
+      *(CI job `supply-chain`: `pip-audit -r requirements.txt`, transitive packages included.)*
+- [x] Pin versions; add a secret scanner so a key can never be committed. *(Top-level
+      versions were already pinned in `requirements.txt`. `scripts/scan_secrets.py`: secret
+      shapes plus files that must never be tracked; CI scans every tracked file, and
+      `git config core.hooksPath scripts/hooks` runs it on staged files before each commit.)*
 - [ ] **Done when:** CI is green, and a deliberate test commit containing a fake secret is
-      caught by the scanner before merge.
+      caught by the scanner before merge. *(The second half:
+      `test_scan_secrets.py::test_a_staged_fake_secret_is_refused_before_commit`. CI green
+      is still to see: the job runs on the next push, and pip-audit's verdict depends on
+      that day's advisory database.)*
 
 ### Phase 4 — Nov 17 – Dec 11 (100 pts)
 

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Refuse a commit that holds a secret (Track D #31). Install once per clone:
+#   git config core.hooksPath scripts/hooks
+# Bypassing it (--no-verify) still fails CI's secret scan.
+exec python scripts/scan_secrets.py --staged

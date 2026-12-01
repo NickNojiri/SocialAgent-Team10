@@ -10,6 +10,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Track D #31: a known-vulnerable dependency or a committed secret fails the build.
+  supply-chain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Every tracked file; the same check runs on staged files as a pre-commit hook
+      # (scripts/hooks/pre-commit). Never prints a secret, only where it is.
+      - name: Secret scan
+        run: python scripts/scan_secrets.py
+
+      # Resolves requirements.txt (pinned top-level versions) and checks every package,
+      # transitive ones included, against the PyPI advisory database.
+      - name: Dependency audit
+        run: |
+          pip install pip-audit==2.9.0
+          pip-audit -r requirements.txt --progress-spinner off
+
   test:
     # Pinned, not ubuntu-latest: that moved to 26.04, where Playwright can't install Chromium
     # yet ("Playwright does not support chromium on ubuntu26.04-x64"). Unpin once it can.
