@@ -181,3 +181,32 @@ def summarize(rows: Iterable[dict]) -> dict:
             "wasted_captures": sum(n - 1 for n in repeated.values()),
         },
     }
+
+
+HARNESS_DIR = Path("docs/results")
+
+
+def latest_harness(directory: Path = HARNESS_DIR) -> Optional[dict]:
+    """The newest Track A harness report (#1/#2), as counts only, for /dash (#29).
+
+    Reads docs/results/capture-harness-*.json, newest by name (they're dated). Returns
+    the pass rate, the failure breakdown and which rung served the successes — never
+    the URLs, which the report holds but this unauthenticated view must not.
+    """
+    try:
+        newest = max(directory.glob("capture-harness-*.json"), default=None)
+        if newest is None:
+            return None
+        data = json.loads(newest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    summary = data.get("summary") or {}
+    return {
+        "report": newest.name,
+        "generated_at": data.get("generated_at"),
+        "total_tested": summary.get("total_tested", 0),
+        "successful": summary.get("successful", 0),
+        "pass_rate": summary.get("pass_rate", 0.0),
+        "failure_breakdown": summary.get("failure_breakdown") or {},
+        "served_by": summary.get("served_by") or {},
+    }

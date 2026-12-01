@@ -1531,6 +1531,8 @@ def stats():
         "trend": capture_stats.daily_trend(capture_rows or [], card_rows),
         # Use case 33: security events per kind (last 5 min / hour) and recent alerts.
         "security": _security.summary(),
+        # #29 from Track A's harness: the newest reliability run, counts only.
+        "harness": capture_stats.latest_harness(),
     }
 
 
@@ -1850,14 +1852,16 @@ _DASH_PAGE = """<!doctype html>
   <div class="wrap"><table id="stages"></table></div>
   <h3>Failures by reason</h3>
   <div class="wrap"><table id="failures"></table></div>
+  <h3>Reliability on random reels (Track A harness)</h3>
+  <div class="tiles" id="harness"><div class="empty">no harness report in docs/results/</div></div>
 
   <h2>Queue &amp; limits</h2>
   <div class="chips" id="queue"></div>
 
   <h2>Security</h2>
-  <div class="wrap"><div class="empty" id="security">Reserved for Track D's abuse &amp;
-    intrusion monitoring (#32): refused authorizations, rate-limit hits, blocked hosts.
-    Counts only, like everything on this page.</div></div>
+  <div class="wrap"><div class="empty" id="security">Refused authorizations, rate-limit
+    hits, blocked links and capture volume (use case 33). Counts only, like everything on
+    this page.</div></div>
 
   <h2>Recent captures</h2>
   <div class="feed" id="feed"></div>
@@ -1997,6 +2001,19 @@ async function load(){
     qchip(true, lim('per server',L.server)),
     qchip(true, lim('daily',L.daily)),
   ].join('');
+
+  // #29: the newest Track A harness run — pass rate on random reels, misses, rungs.
+  const hr=d.harness;
+  if(hr){
+    const top=Object.entries(hr.failure_breakdown||{}).filter(([,n])=>n).sort((a,b)=>b[1]-a[1])
+      .map(([k,n])=>`${esc(k.replace(/_/g,' '))} ${n}`).join(' · ')||'none';
+    const rungs=Object.entries(hr.served_by||{}).map(([k,n])=>`${esc(k)} ${n}`).join(' · ')||'not recorded';
+    document.getElementById('harness').innerHTML=`
+      <div class="tile"><b>${Math.round((hr.pass_rate||0)*100)}%</b><span>pass rate (${hr.successful}/${hr.total_tested})</span></div>
+      <div class="tile"><b>${esc((hr.generated_at||'').slice(0,10))}</b><span>${esc(hr.report)}</span></div>
+      <div class="tile"><b>${top}</b><span>misses</span></div>
+      <div class="tile"><b>${rungs}</b><span>served by</span></div>`;
+  }
 
   // Use case 33: security events, counts only; an alert row turns the panel red.
   const sec=d.security;

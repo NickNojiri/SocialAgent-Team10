@@ -134,10 +134,11 @@ def test_capture_health_is_null_when_the_timing_log_is_off(tmp_path, monkeypatch
 def test_the_dash_page_has_the_new_panels():
     with TestClient(admin.app) as client:
         page = client.get("/dash").text
-    for element in ('id="health"', 'id="stages"', 'id="failures"', 'id="queue"', 'id="security"'):
+    for element in ('id="health"', 'id="stages"', 'id="failures"', 'id="queue"', 'id="security"',
+                    'id="harness"'):
         assert element in page
     assert "p50" in page and "p95" in page
-    assert "#32" in page                                    # Track D's reserved slot
+    assert "use case 33" in page                            # Track D's panel, no longer reserved
 
 
 DAY = 86400
@@ -197,3 +198,36 @@ def test_reading_the_tail_of_a_big_log_skips_the_cut_line(tmp_path):
     assert tail[-1]["duration_s"] == 199.0                  # newest rows kept
     assert all("state" in r for r in tail)                  # no half-line parsed as a row
     assert len(capture_stats.read_rows(log)) == 200         # no limit → everything
+
+
+def test_dash_shows_the_newest_harness_run_without_its_urls(tmp_path, monkeypatch):
+    """#29: Track A's harness report feeds /dash — counts and rungs, never the reel links."""
+    import json as _json
+
+    from src.ingestion.serving import capture_stats
+
+    (tmp_path / "capture-harness-2026-10-17.json").write_text(_json.dumps({
+        "generated_at": "2026-10-17T00:00:00+00:00",
+        "summary": {"total_tested": 50, "successful": 34, "pass_rate": 0.68,
+                    "failure_breakdown": {"no_venue": 13, "not_a_place": 3}},
+        "results": [{"url": "https://www.instagram.com/reel/SECRET1/"}]}), encoding="utf-8")
+    (tmp_path / "capture-harness-2026-12-01.json").write_text(_json.dumps({
+        "generated_at": "2026-12-01T00:00:00+00:00",
+        "summary": {"total_tested": 50, "successful": 40, "pass_rate": 0.8,
+                    "failure_breakdown": {"no_venue": 10}, "served_by": {"browser": 31, "embed": 9}},
+        "results": [{"url": "https://www.instagram.com/reel/SECRET2/"}]}), encoding="utf-8")
+
+    latest = capture_stats.latest_harness(tmp_path)
+    assert latest["report"] == "capture-harness-2026-12-01.json"
+    assert latest["pass_rate"] == 0.8 and latest["served_by"] == {"browser": 31, "embed": 9}
+    assert "SECRET" not in _json.dumps(latest)
+    assert capture_stats.latest_harness(tmp_path / "missing") is None
+
+    monkeypatch.setattr(capture_stats, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(capture_stats.latest_harness, "__defaults__", (tmp_path,))
+    from fastapi.testclient import TestClient
+
+    from src.ingestion.serving import admin
+    body = TestClient(admin.app).get("/api/stats").json()
+    assert body["harness"]["successful"] == 40 and "SECRET" not in _json.dumps(body)
+    assert 'id="harness"' in TestClient(admin.app).get("/dash").text

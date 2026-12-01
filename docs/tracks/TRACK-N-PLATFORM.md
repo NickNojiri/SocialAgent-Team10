@@ -188,11 +188,13 @@ guild call (fail closed, 503), all existing tests pass.
       ~60 s per capture on one worker. NICK DECIDES both.)*
 
 **#29 Capture health dashboard + load test (100)**
-- [ ] Capture success rate and speed over time, from Track A's harness artifact, Track
+- [x] Capture success rate and speed over time, from Track A's harness artifact, Track
       C's time-to-card metric, and #23's stage timings — not from new, competing
       instrumentation. *(/dash "Last 14 days": per UTC day, pastes → cards, card rate,
       median time to card (#18), captures, failures, median capture time (#23) — chart +
-      table, `capture_stats.daily_trend`. Still missing: Track A's harness artifact.)*
+      table, `capture_stats.daily_trend`. Track A's harness: the newest
+      `docs/results/capture-harness-*.json` shows as "Reliability on random reels" — pass
+      rate, misses, rung — via `capture_stats.latest_harness`, counts only.)*
 - [x] Chart what `scripts/summarize_captures.py` already computes: duration distribution,
       captures past 3 and 5 minutes, duplicate captures. *(/dash "Capture health" tiles and
       a per-stage p50/p95 table plus privacy-safe failure-reason counts, from the same

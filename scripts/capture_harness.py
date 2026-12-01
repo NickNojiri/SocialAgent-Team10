@@ -13,6 +13,12 @@ uses the existing browser/embed fetch, Instagram extractor, normalizer, and
 validator. It does not use credentials, Ollama, transcription, OCR, geocoding,
 temporal resolution, JSONL/Chroma sinks, or raw-page snapshots. The JSON report
 is its only persistent output.
+
+Each row records the fallback rung that served it (authed / browser / embed / none).
+To compare two runs (Track A #2, no network):
+
+    python scripts/capture_harness.py --compare docs/results/capture-harness-2026-10-17.json \
+        docs/results/capture-harness-<today>.json
 """
 
 from __future__ import annotations
@@ -65,6 +71,9 @@ class HarnessRow:
     failure_class: Optional[str]
     fetch_status: str
     video_available: Optional[bool]
+    # Which rung of the fallback chain served it (Track A #2): authed / browser /
+    # embed / none. Reports from before 2026-11-30 don't have it.
+    capture_path: Optional[str] = None
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -74,6 +83,7 @@ class HarnessRow:
             "failure_class": self.failure_class,
             "fetch_status": self.fetch_status,
             "video_available": self.video_available,
+            "capture_path": self.capture_path,
         }
 
 
@@ -260,6 +270,7 @@ async def run_capture(
                 ),
                 fetch_status=result.fetch_status.value,
                 video_available=video_available,
+                capture_path=result.capture_path,
             )
         )
     return rows
@@ -270,16 +281,61 @@ def summarize(rows: list[HarnessRow]) -> dict[str, object]:
     total = len(rows)
     successful = sum(row.outcome == "success" for row in rows)
     failures = {name: 0 for name in FAILURE_CLASSES}
+    served_by: dict[str, int] = {}
     for row in rows:
         if row.failure_class is not None:
             failures[row.failure_class] += 1
+        if row.outcome == "success":
+            rung = row.capture_path or "unknown"
+            served_by[rung] = served_by.get(rung, 0) + 1
     return {
         "total_tested": total,
         "successful": successful,
         "failed": total - successful,
         "pass_rate": successful / total if total else 0.0,
         "failure_breakdown": failures,
+        "served_by": served_by,
     }
+
+
+def compare_artifacts(before: dict, after: dict) -> dict[str, object]:
+    """Before vs after on the URLs both runs measured (Track A #2's "done when"):
+    the pass rate on each, which reels the second run recovered and the rung that
+    served each one, and which it lost."""
+    def by_url(artifact: dict) -> dict[str, dict]:
+        return {row["url"]: row for row in artifact.get("results", [])}
+
+    old, new = by_url(before), by_url(after)
+    shared = [url for url in old if url in new]
+    passed = lambda row: row.get("outcome") == "success"  # noqa: E731
+    rate = lambda rows: (sum(map(passed, rows)) / len(rows)) if rows else 0.0  # noqa: E731
+    recovered = [{"url": u, "rung": new[u].get("capture_path") or "unknown"}
+                 for u in shared if passed(new[u]) and not passed(old[u])]
+    lost = [{"url": u, "failure_class": new[u].get("failure_class")}
+            for u in shared if passed(old[u]) and not passed(new[u])]
+    return {
+        "compared": len(shared),
+        "before_pass_rate": rate([old[u] for u in shared]),
+        "after_pass_rate": rate([new[u] for u in shared]),
+        "recovered": recovered,
+        "lost": lost,
+    }
+
+
+def render_comparison(result: dict[str, object]) -> str:
+    lines = [
+        "CAPTURE HARNESS: BEFORE vs AFTER",
+        "--------------------------------",
+        f"Reels in both runs : {result['compared']}",
+        f"Pass rate before   : {float(result['before_pass_rate']):.1%}",
+        f"Pass rate after    : {float(result['after_pass_rate']):.1%}",
+        "",
+        f"Recovered ({len(result['recovered'])}), with the rung that served each:",
+    ]
+    lines += [f"  {r['rung']:<8} {r['url']}" for r in result["recovered"]] or ["  (none)"]
+    lines.append(f"Lost ({len(result['lost'])}):")
+    lines += [f"  {r['failure_class'] or '?':<12} {r['url']}" for r in result["lost"]] or ["  (none)"]
+    return "\n".join(lines)
 
 
 def render_summary(summary: dict[str, object]) -> str:
@@ -378,7 +434,9 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument("--sample-size", type=int, default=50)
     parser.add_argument("--seed", type=int, default=20261017)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path, help="where to write the JSON report (docs/results/)")
+    parser.add_argument("--compare", nargs=2, type=Path, metavar=("BEFORE", "AFTER"),
+                        help="compare two reports instead of measuring (no network)")
     parser.add_argument("--headed", action="store_true", help="show Chromium while measuring")
     return parser.parse_args(argv)
 
@@ -391,6 +449,17 @@ def main(argv: Optional[list[str]] = None) -> int:
             pass
 
     args = parse_args(argv)
+    if args.compare:
+        try:
+            before, after = (json.loads(p.read_text(encoding="utf-8")) for p in args.compare)
+        except (OSError, ValueError) as exc:
+            print(f"capture harness: {exc}", file=sys.stderr)
+            return 2
+        print(render_comparison(compare_artifacts(before, after)))
+        return 0
+    if args.output is None:
+        print("capture harness: --output is required when measuring", file=sys.stderr)
+        return 2
     try:
         output = validate_report_path(args.output)
         eligible = load_eligible_urls(args.source)

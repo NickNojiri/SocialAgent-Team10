@@ -85,11 +85,18 @@ Phase 1 feature, and it is the number the whole semester's reliability story res
 ### Phase 2 — Oct 6 – Oct 24 (100 pts)
 
 **#2 Authenticated capture + fallback chain (100)**
-- [ ] Define one fetch interface so any source can be swapped (incl. a paid lookup later).
-- [ ] Order the chain: logged-in → public page → embed page → "add it manually."
-- [ ] Retry only temporary errors (timeout, 5xx, rate limit) with backoff; never retry a
-      login wall or a deleted post.
-- [ ] Re-run the Phase 1 harness and report the pass rate **before vs after**.
+- [x] Define one fetch interface so any source can be swapped (incl. a paid lookup later).
+      *(`sources.CaptureSource`: `fetch_url(url) -> RawPostSnapshot | None`; the authed
+      client and the DM-share store both meet it, `test_capture_harness.py` checks.)*
+- [x] Order the chain: logged-in → public page → embed page → "add it manually."
+      *(`IngestionPipeline._capture`, recorded per URL as `capture_path`.)*
+- [x] Retry only temporary errors (timeout, 5xx, rate limit) with backoff; never retry a
+      login wall or a deleted post. *(`serving/jobs.py::retryable_urls`, Track N #26.)*
+- [ ] Re-run the Phase 1 harness and report the pass rate **before vs after**. *(Ready:
+      rows now record the rung, and `--compare BEFORE AFTER` prints both pass rates and
+      each recovered reel with its rung. Still to do: the live run, on a machine allowed to
+      contact Instagram — `python scripts/capture_harness.py --output
+      docs/results/capture-harness-<date>.json`, then compare with the Oct 17 report.)*
 - [ ] **Done when:** the harness number goes up and you can show which fallback rung
       rescued each recovered reel.
 

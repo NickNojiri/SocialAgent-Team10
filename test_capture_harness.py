@@ -280,3 +280,72 @@ def test_cli_report_path_is_restricted_to_docs_results():
         validate_report_path(Path("data/capture-harness.json"))
     with pytest.raises(ValueError, match="inside docs/results"):
         validate_report_path(Path("capture-harness.json"))
+
+
+# ── Track A #2: which rung served it, and before vs after ────────────────────
+
+from scripts import capture_harness  # noqa: E402
+
+def _artifact(rows):
+    return {"results": rows}
+
+
+def test_summary_counts_successes_by_rung():
+    rows = [
+        capture_harness.HarnessRow("u1", "success", 1.0, None, "ok", True, "browser"),
+        capture_harness.HarnessRow("u2", "success", 1.0, None, "ok", True, "embed"),
+        capture_harness.HarnessRow("u3", "fetch_failed", 1.0, "login_wall", "login_wall", None, "none"),
+        capture_harness.HarnessRow("u4", "success", 1.0, None, "ok", True),          # old report
+    ]
+    summary = capture_harness.summarize(rows)
+    assert summary["served_by"] == {"browser": 1, "embed": 1, "unknown": 1}
+    assert rows[0].to_dict()["capture_path"] == "browser"
+
+
+def test_compare_names_each_recovered_reel_and_its_rung():
+    before = _artifact([
+        {"url": "a", "outcome": "fetch_failed", "failure_class": "login_wall"},
+        {"url": "b", "outcome": "success"},
+        {"url": "c", "outcome": "success"},
+        {"url": "gone", "outcome": "success"},                  # not in the second run
+    ])
+    after = _artifact([
+        {"url": "a", "outcome": "success", "capture_path": "embed"},
+        {"url": "b", "outcome": "success", "capture_path": "browser"},
+        {"url": "c", "outcome": "content_rejected", "failure_class": "no_venue"},
+        {"url": "new", "outcome": "success", "capture_path": "browser"},
+    ])
+    result = capture_harness.compare_artifacts(before, after)
+    assert result["compared"] == 3
+    assert result["before_pass_rate"] == 2 / 3 and result["after_pass_rate"] == 2 / 3
+    assert result["recovered"] == [{"url": "a", "rung": "embed"}]
+    assert result["lost"] == [{"url": "c", "failure_class": "no_venue"}]
+    text = capture_harness.render_comparison(result)
+    assert "embed    a" in text and "no_venue" in text
+
+
+def test_compare_mode_reads_two_reports_without_network(tmp_path, capsys):
+    import json as _json
+
+    one, two = tmp_path / "1.json", tmp_path / "2.json"
+    one.write_text(_json.dumps(_artifact([{"url": "a", "outcome": "fetch_failed"}])), encoding="utf-8")
+    two.write_text(_json.dumps(_artifact([{"url": "a", "outcome": "success", "capture_path": "embed"}])),
+                   encoding="utf-8")
+    assert capture_harness.main(["--compare", str(one), str(two)]) == 0
+    out = capsys.readouterr().out
+    assert "Pass rate before   : 0.0%" in out and "Pass rate after    : 100.0%" in out
+    assert capture_harness.main([]) == 2              # measuring still needs --output
+
+def test_every_capture_source_meets_the_one_fetch_interface():
+    """Track A #2: any first-rung source is swappable behind CaptureSource."""
+    from src.ingestion.sources import CaptureSource
+    from src.ingestion.sources.ig_authed import AuthedInstagramSource
+    from src.ingestion.sources import ig_webhook
+
+    classes = [AuthedInstagramSource] + [
+        obj for obj in vars(ig_webhook).values()
+        if isinstance(obj, type) and callable(getattr(obj, "fetch_url", None))
+    ]
+    assert len(classes) >= 3
+    for cls in classes:
+        assert issubclass(cls, CaptureSource), cls.__name__
