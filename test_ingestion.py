@@ -611,7 +611,9 @@ class TestNormalizeWithLlm:
         assert "this Friday" in candidates["candidate_times"]  # times still merged in
 
     def test_llm_fills_venue_only_when_heuristic_found_none(self):
-        raw = make_raw(caption="no venue words here at all, just vibes")
+        # The name is in the caption, lowercase, where the slot parser can't see it; the
+        # model reads it. (A name the post never says is dropped — Track B #6.)
+        raw = make_raw(caption="no venue words here at all, just vibes at the back room lol")
         ext = LlmExtraction(venue_name="The Back Room", category="nightlife")
         assert normalize(raw, llm_extraction=ext)["venue_name"] == "The Back Room"
 
