@@ -369,6 +369,10 @@ def normalize(raw: RawPostSnapshot, llm_extraction: Optional[LlmExtraction] = No
         if (guess and not _ADDRESS_RE.search(guess) and not _is_container(guess)
                 and not _is_region(guess) and _tag_names_a_venue(guess, raw, caption)):
             venue, venue_slot = guess, "at_venue"  # weak: a bare location string
+    if venue is None and raw.comments:
+        # Last resort (Track A #15): the post never names the place, but its commenters do.
+        if c_venue := comment_venue(raw):
+            venue, venue_slot = c_venue, "comments"
     candidate_times = _heuristic_times(searchable, raw.start_date_raw)
     category = _categorize(
         " ".join(filter(None, [raw.caption, raw.frame_text, raw.title, raw.description])),
@@ -402,7 +406,9 @@ def normalize(raw: RawPostSnapshot, llm_extraction: Optional[LlmExtraction] = No
     # Track B #6: a venue the post never names isn't one — show none and let the group
     # say. The alias table is the exception: it maps a known handle to its real name on
     # purpose. (Train: drops nothing; every ungrounded venue there came from an alias.)
-    if venue and venue_slot != "alias" and not venue_grounded(venue, raw):
+    # A venue from the comments is checked against the comments, not the post's own text.
+    if venue and venue_slot != "alias" and not (
+            venue_grounded(venue, raw) if venue_slot != "comments" else _in_comments(venue, raw)):
         venue, venue_slot = None, "none"
 
     is_vague = looks_vague(raw, venue, geo, category, candidate_times, venue_slot)
@@ -479,6 +485,7 @@ VENUE_CONF = {
     "from_titlecase": 0.7, "bare_mention": 0.6, "at_venue": 0.55, "transcript": 0.5,
     "title_fallback": 0.3, "llm_fill": 0.35, "list": 0.0, "none": 0.0,
     "pin": 0.8, "name_line": 0.75, "sentence": 0.6, "own_post": 0.6,
+    "comments": 0.45,   # Track A #15: strangers agreeing, not the post itself
 }
 
 # Learned corrections: normalize(predicted) -> canonical venue. Regenerate with
@@ -1213,6 +1220,53 @@ def venue_grounded(venue: Optional[str], raw: RawPostSnapshot) -> bool:
         " ".join(raw.mentions or []), " ".join(raw.hashtags or []),
     ]))
     return needle in _compact(hay)
+
+
+def _in_comments(venue: Optional[str], raw: RawPostSnapshot) -> bool:
+    needle = _compact(venue or "")
+    return bool(needle) and needle in _compact(" ".join(c.text for c in raw.comments or []))
+
+
+# ── Track A #15: a venue only the comments name ─────────────────────────────
+# Comment text is written by strangers (docs/THREAT_MODEL.md T4), so it is read narrowly:
+# only an @handle or a Title-Case name right after a naming cue, and only when two
+# different commenters agree on it — or the post's own author says it in a reply.
+# Tagging a friend ("@bestie we need to go") is the common case and almost never repeats
+# across commenters; a handle that belongs to a commenter or the poster is never a venue.
+_COMMENT_HANDLE = re.compile(r"(?<![\w.])@([A-Za-z0-9_](?:[A-Za-z0-9_.]{0,28}[A-Za-z0-9_])?)")
+_COMMENT_CUE = re.compile(
+    r"\b(?:it'?s|its|this is|that'?s|called|at|place is|spot is|went to|from)\s+"
+    r"((?:[A-Z][\w'’&.-]*)(?:\s+(?:[A-Z][\w'’&.-]*|&|of|the|de|la|el))*)")
+
+
+def comment_venue(raw: RawPostSnapshot) -> Optional[str]:
+    """The place the comments agree on, or None. Never consulted when the post names one."""
+    poster = (raw.author_handle or "").lstrip("@").lower()
+    people = {poster} | {(c.author or "").lower() for c in raw.comments}
+    people.discard("")
+    votes: dict[str, set] = {}
+    names: dict[str, str] = {}
+    for i, comment in enumerate(raw.comments):
+        who = (comment.author or "").lower() or f"anon{i}"
+        for handle in _COMMENT_HANDLE.findall(comment.text):
+            if handle.lower() in people:
+                continue
+            name = _handle_to_name(handle)
+            key = _compact(name)
+            names.setdefault(key, name)
+            votes.setdefault(key, set()).add(who)
+        for m in _COMMENT_CUE.finditer(comment.text):
+            if name := _plausible_name(m.group(1)):
+                key = _compact(name)
+                names.setdefault(key, name)
+                votes.setdefault(key, set()).add(who)
+    ranked = sorted(votes, key=lambda k: -len(votes[k]))      # stable: first seen wins ties
+    for key in ranked:
+        if not key or _is_region(names[key]) or _is_container(names[key]):
+            continue
+        if len(votes[key]) >= 2 or (poster and poster in votes[key]):
+            return names[key]
+    return None
 
 
 def _place_from_hashtags(hashtags: list[str]) -> Optional[str]:

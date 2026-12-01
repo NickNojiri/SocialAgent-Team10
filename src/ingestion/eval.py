@@ -327,6 +327,8 @@ def raw_from_input(url: str, inp: dict) -> RawPostSnapshot:
         location_text=inp.get("location_text") or None,
         lat=inp.get("lat"),
         lng=inp.get("lng"),
+        # Track A #15: [{"author": ..., "text": ...}] when a capture stored the top comments.
+        comments=[c for c in (inp.get("comments") or []) if isinstance(c, dict) and c.get("text")],
     )
 
 

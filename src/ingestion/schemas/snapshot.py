@@ -48,6 +48,14 @@ class PageSnapshot(BaseModel):
         return None
 
 
+class PostComment(BaseModel):
+    """One comment under a post (Track A #15). Written by a stranger, so it is hostile
+    input: the parser reads it only as a last resort and never sends it to the LLM."""
+
+    author: Optional[str] = None           # commenter's handle, without "@"
+    text: str
+
+
 class RawPostSnapshot(BaseModel):
     """Extractor output: best-effort fields, everything optional, extras kept."""
 
@@ -72,3 +80,6 @@ class RawPostSnapshot(BaseModel):
     lng: Optional[float] = None
     start_date_raw: Optional[str] = None   # e.g. JSON-LD startDate, kept verbatim
     venue_candidate: Optional[str] = None  # e.g. JSON-LD Place name
+    # Top comments, kept apart from the post's own text (Track A #15 -> Track B #7):
+    # never mixed into caption/searchable, never in the LLM payload.
+    comments: list[PostComment] = []

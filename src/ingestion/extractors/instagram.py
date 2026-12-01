@@ -12,6 +12,7 @@ import re
 from urllib.parse import urlparse
 
 from src.ingestion.extractors.base import HASHTAG_RE, MENTION_RE
+from src.ingestion.extractors.comments import comments_from_html
 from src.ingestion.schemas.snapshot import PageSnapshot, RawPostSnapshot, TextRole
 
 _POST_PATH = re.compile(r"^/(p|reel|reels|tv)/")
@@ -91,4 +92,6 @@ class InstagramExtractor:
             location_text=snapshot.first_text(TextRole.LOCATION_TAG),
             hashtags=HASHTAG_RE.findall(text_pool),
             mentions=MENTION_RE.findall(caption or ""),
+            # Track A #15: a separate field, never merged into the caption.
+            comments=comments_from_html(snapshot.html),
         )

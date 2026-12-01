@@ -103,14 +103,29 @@ Phase 1 feature, and it is the number the whole semester's reliability story res
 ### Phase 3 — Oct 27 – Nov 14 (100 pts)
 
 **#15 Gatekept-reel recovery ★ (100)**
-- [ ] Pull the top ~10 comments for a reel whose caption has no venue.
-- [ ] Feed comment text into the extraction input as a *separate, clearly-labeled*
+- [x] Pull the top ~10 comments for a reel whose caption has no venue.
+      *(`extractors/comments.py::comments_from_html`: the first 10 distinct comments the
+      captured page embeds, from any JSON key with "comment" in it. No extra request.
+      Logged-out pages often carry none, so expect this to fire mostly on logged-in captures.)*
+- [x] Feed comment text into the extraction input as a *separate, clearly-labeled*
       field — Track B's grounding guard (#7) needs to know it came from comments.
-- [ ] Split the outcome: "a real place with no name yet" (ask the group) vs "not a place"
-      (reject). Never silently drop a real place.
+      *(`RawPostSnapshot.comments: list[PostComment]` (author, text); corpus rows can
+      carry `input.comments` in the same shape. It never joins the caption, never sets
+      the category, and is never sent to the LLM. The parser reads it only when the post
+      itself names no place (`normalizer.comment_venue`, slot `comments`, confidence 0.45),
+      and only a name two different commenters agree on, or the poster says in a reply.)*
+- [x] Split the outcome: "a real place with no name yet" (ask the group) vs "not a place"
+      (reject). Never silently drop a real place. *(Already two failure classes in
+      `serving/failures.py`: `no_venue` → "I read it, but couldn't tell which place it's
+      about. If you know, add it yourself." and `not_a_place` → the 💭 list. Both keep the
+      reel's gist, so neither is a silent drop.)*
 - [ ] **Done when:** at least one comments-only reel from the corpus captures with the
       right venue, and the 16 `needs_review` rows in `fixtures/labels.jsonl` are re-run
-      to see how many are now recoverable.
+      to see how many are now recoverable. *(`python scripts/recover_gatekept.py` re-runs
+      them — 16 `needs_recapture` rows plus real places with no labeled venue: 40 rows, 22
+      train/dev. Today it reports 0 with comments: the corpus never stored any. Still to
+      do, on a teammate's machine: capture those reels with comments and run
+      `python scripts/recover_gatekept.py --comments caps.jsonl`.)*
 
 ### Phase 4 — Nov 17 – Dec 11 (140 pts)
 

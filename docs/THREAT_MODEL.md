@@ -155,6 +155,13 @@ bot store or say something it should not, or bias recommendations.
 - Extractor output is constrained: JSON only, enum category, and
   `_strip_hallucinations` discards any venue or location string not present verbatim
   in the input (`llm_extractor.py:159-167`). Heuristics decide first (ADR-0002).
+- Comments (Track A #15, `RawPostSnapshot.comments`) are the most hostile text of all:
+  anyone can write them. They never enter any prompt, never set the category, and are
+  read only when the post itself names no place — then only an @handle or a Title-Case
+  name after a naming cue that two different commenters agree on (or the poster says).
+  One injected comment names nothing (`test_comments_recovery.py`). Two sock-puppet
+  accounts could still plant a name; that venue is marked slot `comments`, confidence
+  0.45, the lowest of any slot a card can show, and the group can rename it.
 - Summaries are capped (`num_predict` 120; schema `max_length=600`) and display-only.
 - `/plan` degrades to keyword extraction on any parse failure; its output is a small
   dict used as a query, not executed.
