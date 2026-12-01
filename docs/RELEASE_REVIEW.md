@@ -55,6 +55,7 @@ the staging host.
 | R5 | No time-based retention of capture data | T6 | Track C | 2026-11-30 | open — `/api/forget` covers deletion on request |
 | R6 | Desktop/systemd host binds `0.0.0.0:8010` | T8 | Nick | 2026-09-15 | open until staging replaces it (M1) |
 | R7 | Injected caption text can still *appear* on a card | T4 | Track B | 2026-09-15 | **accepted** — display only; Remove fixes it |
+| R8 | chromadb ≤ 1.5.9: four advisories on Chroma's HTTP server (CVE-2026-45829 pre-auth code execution via `trust_remote_code`; -45830/-45831 cross-tenant access; -45833 code execution with UPDATE_COLLECTION). No fix released | T6 | Nick | 2026-11-30 | **accepted for SpotBot** — the bot and admin embed Chroma (`PersistentClient`) and expose no Chroma API. CI's audit still fails on them until Nick decides whether to ignore these four IDs. **Open for the team DB** (`docker-compose.teamdb.yml`): it *is* a Chroma 1.5.7 server, behind Caddy logins, so any teammate login can reach the code-execution path. Stop it when the demo is over, and bump chromadb + drop the CI ignores when a fix ships |
 
 ## 4. Sign-off
 
