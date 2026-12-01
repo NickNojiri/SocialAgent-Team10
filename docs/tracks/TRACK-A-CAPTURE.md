@@ -108,9 +108,12 @@ Phase 1 feature, and it is the number the whole semester's reliability story res
 ### Phase 4 — Nov 17 – Dec 11 (140 pts)
 
 **#14 Safe-link guard (40)**
-- [ ] Allow only Instagram, TikTok and YouTube link shapes; reject everything else
-      before any network call, with a plain-language message.
-- [ ] **Done when:** a pasted non-supported link is refused instantly, with a test.
+- [x] Allow only Instagram, TikTok and YouTube link shapes; reject everything else
+      before any network call, with a plain-language message. *(`serving/link_policy.py`:
+      Instagram, TikTok, YouTube Shorts only; shorteners named as such. The bot answers a
+      bit.ly paste with `cards.SHORT_LINK_REPLY`.)*
+- [x] **Done when:** a pasted non-supported link is refused instantly, with a test.
+      *(`test_link_policy.py`, `app/test_bot.py::test_shortened_link_is_refused_with_a_reason`.)*
 
 **#33 TikTok + YouTube Shorts capture (100)**
 - [x] Move the TikTok extractor from test pages to live pages (`test_tiktok.py` is your

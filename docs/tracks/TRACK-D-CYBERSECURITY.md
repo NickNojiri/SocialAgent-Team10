@@ -104,12 +104,17 @@ no mentions (`AllowedMentions.none()`).
 ### Phase 3 — Oct 27 – Nov 14 (120 pts)
 
 **#13 Threat model & security review (60)**
-- [ ] Bring `docs/THREAT_MODEL.md` up to date with everything that landed in Phases 1–2;
-      mark T3/T4 closed only when the tests prove it.
-- [ ] Define the release review: a short checklist, run before the staging release, with
+- [x] Bring `docs/THREAT_MODEL.md` up to date with everything that landed in Phases 1–2;
+      mark T3/T4 closed only when the tests prove it. *(2026-11-30: T3 fixed with tests,
+      T4 still accepted-with-mitigations, T5 mitigated, new T12 for detection.)*
+- [x] Define the release review: a short checklist, run before the staging release, with
       findings tracked to closure (issue per finding, owner, date).
+      *([`RELEASE_REVIEW.md`](../RELEASE_REVIEW.md): 7 automated checks, 8 manual, findings
+      R1–R7 with owner, date and status.)*
 - [ ] **Done when:** the staging release (Nick's #11) is signed off by a written review
-      and every finding is closed or explicitly accepted with a reason.
+      and every finding is closed or explicitly accepted with a reason. *(Draft review of
+      the sprint branch is in RELEASE_REVIEW §3; needs Kimberly's sign-off, the staging
+      host for M1–M8, and R3/R5/R6 closed or accepted.)*
 
 **#31 Dependency & supply-chain scanning (60)**
 - [x] Automated dependency audit in CI that fails the build on a known vulnerability.

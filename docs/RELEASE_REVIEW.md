@@ -1,0 +1,73 @@
+# RELEASE_REVIEW — the security review before a staging release (Track D #13)
+
+`scripts/deploy.py` deploys a tag only if its message has a `Security-Review: <name>`
+line (Track N #11). This page is what that name vouches for: run the checklist, record
+the findings, and sign at the bottom. One review per release tag.
+
+## 1. Automated checks — all must pass
+
+Run from the repo root on the commit being tagged:
+
+| # | Check | Command | Pass when |
+|---|---|---|---|
+| A1 | Offline suite | `python -m pytest -k "not live" -q` | 0 failed |
+| A2 | Attack report | `python scripts/bench_security_attacks.py` | "K got through" is 0 |
+| A3 | Tenant auth bench | `python scripts/bench_admin_authz.py` | every forged request refused, every authentic one accepted |
+| A4 | Secret scan | `python scripts/scan_secrets.py` | 0 findings |
+| A5 | Dependency audit | `pip-audit -r requirements.txt` | no known vulnerability, or each one accepted below with a reason |
+| A6 | Staging ports and proxy routes | `python -m pytest test_staging.py test_gate.py -q` | passes |
+| A7 | Abuse alert fires | `python scripts/simulate_abuse.py` | prints an alert, exit 0 |
+
+CI runs A1–A5 on every push (`.github/workflows/ci.yml`); a green CI run on the tagged
+commit covers them. A6–A7 are quick enough to run by hand.
+
+## 2. Manual checks — a person answers each
+
+| # | Question | How to check |
+|---|---|---|
+| M1 | Do the admin app and the recommend service only listen where they should? | On the host: `ss -tlnp` (Linux) — `:8010`/`:8003` on `127.0.0.1` or the compose network only (THREAT_MODEL T8) |
+| M2 | Is `SPOTBOT_SIGNING_KEY` set, the same for all three services, and not the one from laptops? | RUNBOOK "Secrets"; rotate with `--grace` before the first staging deploy |
+| M3 | Is the revocation list present? | `data/revoked_tokens.json` exists (missing = every call 503s, by design) |
+| M4 | Are capture limits on? | `/dash` → Limits shows 10 / 60 / 300 (or the numbers this release chose) |
+| M5 | Does an alert reach a person? | `SECURITY_ALERT_WEBHOOK` set to the team's private channel, or someone owns watching /dash |
+| M6 | Did anything new start taking a `guild_id`? | `git diff <last tag>.. -- src/ingestion/serving` — every new endpoint calls `authorize(...)` and has a case in `test_admin_authz.py` (AGENTS.md) |
+| M7 | Did anything new start fetching a URL? | Same diff — it goes through `link_policy` and `url_guard` |
+| M8 | Do the runbooks still match the code? | Skim `docs/INCIDENT_RUNBOOK.md` and RUNBOOK "Secrets" against this release's changes |
+
+## 3. Findings
+
+Every finding gets an owner and a date, and ends **closed** (with the commit) or
+**accepted** (with the reason). Open findings block the release unless accepted.
+
+### Review of `sprint/491a7-finish` (2026-11-30, draft — not yet signed)
+
+Automated checks run on the branch before merge: A1 1459+ passed, A2 129 attacks / 129
+refused / 0 through, A3 all forged refused / 36 of 36 authentic accepted, A4 0 findings,
+A6 73 passed, A7 alert printed. A5 (pip-audit) runs in CI on the next push; M1–M8 need
+the staging host.
+
+| ID | Finding | Source | Owner | Date | Status |
+|---|---|---|---|---|---|
+| R1 | Chromium re-requests a redirect chain after the guard checked it; a server answering differently could still redirect inward | THREAT_MODEL T3 | Track A | 2026-11-30 | **accepted** — first URL must be Instagram/TikTok/Shorts, so it needs an open redirect there |
+| R2 | A captured token replays until it expires (≤ 5 min per-call, ≤ 30 days link) | T2 | Track D | 2026-11-08 | **accepted** — expiry + revocation; nonces would need state on every call |
+| R3 | Queue depth 50 is deeper than the bot's 900 s wait (~15) | T5 | Nick | 2026-11-30 | open — Nick decides `INGEST_MAX_QUEUED` |
+| R4 | Rate counters and security counts are in memory and reset on restart | T5, T12 | Nick | 2026-11-30 | **accepted** — one admin process; a restart is visible on /dash |
+| R5 | No time-based retention of capture data | T6 | Track C | 2026-11-30 | open — `/api/forget` covers deletion on request |
+| R6 | Desktop/systemd host binds `0.0.0.0:8010` | T8 | Nick | 2026-09-15 | open until staging replaces it (M1) |
+| R7 | Injected caption text can still *appear* on a card | T4 | Track B | 2026-09-15 | **accepted** — display only; Remove fixes it |
+
+## 4. Sign-off
+
+```
+Release tag:        v____
+Reviewed by:        ____________ (Track D)      Date: ________
+Automated checks:   all pass / exceptions: ____
+Open findings:      none blocking / accepted: ____
+```
+
+Then tag with the reviewer's name on its own line of the tag message (that's what
+`deploy.py` looks for):
+
+```bash
+git tag -a v0.1 -m "v0.1: first staging release" -m "Security-Review: <name>"
+```

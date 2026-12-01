@@ -132,7 +132,8 @@ guild call (fail closed, 503), all existing tests pass.
       as `SPOTBOT_SIGNING_KEY_PREVIOUS`, which the API still verifies while the bot only
       signs with the new one; `--end-grace` retires it on the announced date.
       `test_rotate_signing_key.py`.)*
-- [ ] Build it **with** Track D's #30 — same key, adjacent features; don't duplicate.
+- [x] Build it **with** Track D's #30 — same key, adjacent features; don't duplicate.
+      *(Token v2 merged 2026-11-30 from `valeria-phase3`.)*
       *(#10 owns the key; #30 adds per-token expiry and revocation on top. Kimberly to
       review the grace change. Contract agreed on GitHub #13, 2026-11-06: token v2 with a
       signed kind (c = per-call, max 5 min; l = link, max 30 days, never for forget,
