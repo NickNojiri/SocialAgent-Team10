@@ -533,14 +533,23 @@ _jobs = JobQueue(
     max_queued=int(os.getenv("INGEST_MAX_QUEUED", "").strip() or 50),
 )
 
-# Counts default to zero (disabled) until Nick approves the proposed values.
+# Use case 31 defaults, chosen by Nick on 2026-11-30: 10 pastes per person per 10
+# minutes, 60 per server per hour, 300 per server per day. 0 in .env turns one off.
 # Windows are configurable independently so changing one never changes another.
+DEFAULT_CAPTURE_LIMITS = {"user": 10, "server": 60, "daily": 300}
+
+
+def _limit_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    return int(raw) if raw else default
+
+
 _capture_limits = CaptureRateLimiter(
-    user_limit=int(os.getenv("CAPTURE_USER_LIMIT", "").strip() or 0),
+    user_limit=_limit_env("CAPTURE_USER_LIMIT", DEFAULT_CAPTURE_LIMITS["user"]),
     user_window_s=float(os.getenv("CAPTURE_USER_WINDOW_S", "").strip() or 600),
-    server_limit=int(os.getenv("CAPTURE_SERVER_LIMIT", "").strip() or 0),
+    server_limit=_limit_env("CAPTURE_SERVER_LIMIT", DEFAULT_CAPTURE_LIMITS["server"]),
     server_window_s=float(os.getenv("CAPTURE_SERVER_WINDOW_S", "").strip() or 3600),
-    daily_limit=int(os.getenv("CAPTURE_DAILY_LIMIT", "").strip() or 0),
+    daily_limit=_limit_env("CAPTURE_DAILY_LIMIT", DEFAULT_CAPTURE_LIMITS["daily"]),
     daily_window_s=float(os.getenv("CAPTURE_DAILY_WINDOW_S", "").strip() or 86400),
 )
 

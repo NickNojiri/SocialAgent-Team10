@@ -2,8 +2,8 @@
 
 > **Status 2026-09-24: Tasks 0–5 are all done and on `main`** (Tasks 3–5 finished by
 > Claude after Nick moved Lane 1 over; details in `docs/PAIRING.md`). Kept as the record
-> of what was asked. Still open: the two NICK DECIDES numbers and the Nick-only list at
-> the end.
+> of what was asked. Still open: the INGEST_MAX_QUEUED number and the Nick-only list at
+> the end. (The rate-limit numbers were decided 2026-11-30: 10 / 60 / 300.)
 
 **From:** Claude Code (navigator from here on) · **To:** Codex (driver) · **For:** Nick
 **Written:** 2026-09-24 · **Main at hand-off:** `917a0f33` · **Tests:** 323 passed,

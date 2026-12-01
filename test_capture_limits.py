@@ -68,3 +68,24 @@ def test_check_never_records():
     lim.record("g", "u")
     with pytest.raises(CaptureRateLimitExceeded):
         lim.check("g", "u")
+
+
+def test_use_case_31_defaults_are_on(monkeypatch):
+    """Nick's numbers (2026-11-30): 10 per person / 10 min, 60 per server / hour, 300 per server / day.
+    The 11th paste from one person inside the window is refused; 0 in .env still turns a limit off."""
+    from src.ingestion.serving import admin
+
+    assert admin.DEFAULT_CAPTURE_LIMITS == {"user": 10, "server": 60, "daily": 300}
+    for name in ("CAPTURE_USER_LIMIT", "CAPTURE_SERVER_LIMIT", "CAPTURE_DAILY_LIMIT"):
+        monkeypatch.delenv(name, raising=False)
+    assert admin._limit_env("CAPTURE_USER_LIMIT", 10) == 10
+    monkeypatch.setenv("CAPTURE_USER_LIMIT", "0")
+    assert admin._limit_env("CAPTURE_USER_LIMIT", 10) == 0
+
+    lim = CaptureRateLimiter(user_limit=10, server_limit=60, daily_limit=300, clock=Clock())
+    for _ in range(10):
+        lim.check("g1", "u1")
+        lim.record("g1", "u1")
+    with pytest.raises(CaptureRateLimitExceeded):
+        lim.check("g1", "u1")
+    lim.check("g1", "u2")            # someone else in the same server still gets in

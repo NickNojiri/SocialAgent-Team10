@@ -169,8 +169,9 @@ Internals of each stage: [`docs/PIPELINE.md`](PIPELINE.md) §2–3 (still accura
   refusal returns 429 with `Retry-After` and logs one
   `[capture_rate_limit] refused guild=… user=… limit=…` line; tokens are never logged.
   A limit counts **accepted pastes**, not links: one request of up to 10 links is one.
-  A duplicate paste or Retry that joins an in-flight job is free. Count defaults
-  remain disabled (`0`) until Nick approves feature #28's values.
+  A duplicate paste or Retry that joins an in-flight job is free. Defaults (Nick,
+  2026-11-30): 10 per person per 10 minutes, 60 per server per hour, 300 per server
+  per day; `0` turns one off.
 - Queue depth and the bot's patience must agree. The bot waits up to `INGEST_WAIT_S`
   (900 s) for a job; the queue holds up to `INGEST_MAX_QUEUED` (50) waiting. At ~60 s a
   capture on one worker, anything past ~15 deep is reported "did not finish" while still
@@ -191,9 +192,9 @@ Job-queue switches (unset values use these code defaults):
 | `JOB_DB` | admin | `data/jobs.db` | SQLite file used only when `JOB_STORE=sqlite`. |
 | `INGEST_MAX_RETRIES` | admin | `2` | Maximum retries after the first pipeline attempt. `0` disables retries; a retryable link result records `could not load N link(s); retries disabled`. |
 | `INGEST_MAX_QUEUED` | admin | `50` | Waiting jobs before `POST /api/jobs` returns 429 (queue full, no `Retry-After`). |
-| `CAPTURE_USER_LIMIT` / `CAPTURE_USER_WINDOW_S` | admin | `0` / `600` seconds | Per-user accepted capture requests in the rolling window; `0` disables it. |
-| `CAPTURE_SERVER_LIMIT` / `CAPTURE_SERVER_WINDOW_S` | admin | `0` / `3600` seconds | Per-server accepted capture requests in the rolling window; `0` disables it. |
-| `CAPTURE_DAILY_LIMIT` / `CAPTURE_DAILY_WINDOW_S` | admin | `0` / `86400` seconds | Per-server accepted capture requests in the rolling daily window; `0` disables it. |
+| `CAPTURE_USER_LIMIT` / `CAPTURE_USER_WINDOW_S` | admin | `10` / `600` seconds | Per-user accepted capture requests in the rolling window; `0` disables it. |
+| `CAPTURE_SERVER_LIMIT` / `CAPTURE_SERVER_WINDOW_S` | admin | `60` / `3600` seconds | Per-server accepted capture requests in the rolling window; `0` disables it. |
+| `CAPTURE_DAILY_LIMIT` / `CAPTURE_DAILY_WINDOW_S` | admin | `300` / `86400` seconds | Per-server accepted capture requests in the rolling daily window; `0` disables it. |
 | `INGEST_SLOW_AFTER_S` | bot | `180` seconds | Adds a “still working” status after this elapsed time; it does not cancel or retry the job. |
 | `CAPTURE_LOG` | admin | `data/capture_jobs.jsonl` | Appends one timing/statistics JSON row per finished job; set to `off` to disable it. `/api/stats.capture_health` reports duration percentiles, per-stage p50/p95 with sample counts, duplicate counts, and failed jobs in fixed `restart`/`timeout`/`network`/`internal` buckets. Raw errors, URLs and dedup hashes never leave this cross-server operator view. |
 | `TIME_TO_CARD_LOG` | admin | `data/time_to_card.jsonl` | One row per paste as the user saw it (#18): `{ts, seconds, outcome: card\|no_card\|error, links}` — no server, user or link. `/api/stats` → `time_to_card.{last_24h,all}.{pastes,cards,median_s,p95_s}`. `off` disables it. |

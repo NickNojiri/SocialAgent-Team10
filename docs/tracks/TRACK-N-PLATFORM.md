@@ -174,13 +174,15 @@ guild call (fail closed, 503), all existing tests pass.
 
 **#28 Rate limits + daily cap (30)**
 - [x] Per-user and per-server limits plus a daily cap, so a flood of links can't stall
-      the bot or exhaust the machine. *(`serving/capture_limits.py`. Built, but every
-      limit ships **off** (0) until Nick picks the numbers — `CAPTURE_*` in `.env.example`.)*
+      the bot or exhaust the machine. *(`serving/capture_limits.py`. On by default since
+      2026-11-30, Nick's numbers: 10 per person / 10 min, 60 per server / hour, 300 per
+      server / day — `CAPTURE_*` in `.env.example`, `0` turns one off.)*
 - [x] Emit a refusal event Track D's monitoring (#32) can count. *(A log line,
       `[capture_rate_limit] refused guild=… user=… limit=…`; #32 decides if it needs more.)*
-- [ ] **Done when:** a scripted flood is refused and the bot stays responsive.
+- [x] **Done when:** a scripted flood is refused and the bot stays responsive.
       *(A deterministic endpoint flood test proves one capped server leaves queue room
-      for another signed server. Final evidence still waits on real numbers. The queue depth needs one too: 50
+      for another signed server; `test_use_case_31_defaults_are_on` pins the real numbers.
+      Still open: the queue depth needs one too: 50
       waiting captures can't finish inside the bot's 900 s wait — ~15 is realistic at
       ~60 s per capture on one worker. NICK DECIDES both.)*
 
@@ -194,7 +196,8 @@ guild call (fail closed, 503), all existing tests pass.
       captures past 3 and 5 minutes, duplicate captures. *(/dash "Capture health" tiles and
       a per-stage p50/p95 table plus privacy-safe failure-reason counts, from the same
       `serving/capture_stats.py` the script now uses. Raw errors never reach `/api/stats`.)*
-- [ ] A security panel fed by Track D's events (#32). *(Slot reserved on /dash.)*
+- [x] A security panel fed by Track D's events (#32). *(/dash "Security": counts per
+      kind for 5 min / 1 h and recent alerts, from `serving/security_events.py`.)*
 - [ ] Load test: how many concurrent captures before it degrades; record the number.
       *(`scripts/load_test_jobs.py` finds the queue's refusal point with a stub capture;
       the 2026-09-26 run accepted 51 in flight and first refused at a burst of 60;

@@ -102,8 +102,8 @@ TESTS:            631 passed, 6 deselected; bench 47/47 forged rejected, 23/23 a
                   /dash rendered in a browser against seeded fake data, no console errors.
                   (Earlier: a2917878 was pushed before its post-rebase rerun, breaking the
                   rule; the rerun was green. Owned.)
-NICK DECIDES:     1. Rate limits: CAPTURE_USER_LIMIT / _SERVER_ / _DAILY_ (and windows). All 0
-                     today, so nothing is limited.
+NICK DECIDES:     1. Rate limits — DECIDED 2026-11-30: 10 per person / 10 min, 60 per server /
+                     hour, 300 per server / day (admin.DEFAULT_CAPTURE_LIMITS).
                   2. INGEST_MAX_QUEUED: 50 today, but ~15 is what can finish inside the bot's
                      900 s wait at ~60 s a capture on one worker (finding below).
 WATCH OUT:        /api/stats takes ~20 s when Ollama and the other services are down — the
