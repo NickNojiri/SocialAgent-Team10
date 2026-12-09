@@ -56,6 +56,31 @@ the staging host.
 | R6 | Desktop/systemd host binds `0.0.0.0:8010` | T8 | Nick | 2026-09-15 | open until staging replaces it (M1) |
 | R7 | Injected caption text can still *appear* on a card | T4 | Track B | 2026-09-15 | **accepted** — display only; Remove fixes it |
 | R8 | chromadb ≤ 1.5.9: four advisories on Chroma's HTTP server (CVE-2026-45829 pre-auth code execution via `trust_remote_code`; -45830/-45831 cross-tenant access; -45833 code execution with UPDATE_COLLECTION). No fix released | T6 | Nick | 2026-11-30 | **accepted for SpotBot** — the bot and admin embed Chroma (`PersistentClient`) and expose no Chroma API. CI ignores these four IDs only (Nick, 2026-11-30); any other advisory still fails. **Open for the team DB** (`docker-compose.teamdb.yml`): it *is* a Chroma 1.5.7 server, behind Caddy logins, so any teammate login can reach the code-execution path. Stop it when the demo is over, and bump chromadb + drop the CI ignores when a fix ships |
+| R9 | `rotate_signing_key.py` can't write `data/key-backups/` on staging (`data/` belongs to uid 10001); it stops before changing `.env` | T6 | Nick | 2026-12-09 | **closed** — RUNBOOK step creates the folder first; rotation then ran on staging |
+| R10 | `rpcbind` (port 111) listens on all interfaces on the staging VM (Ubuntu image default) | T8 | Nick | 2026-12-09 | **accepted** — host firewall rejects every new inbound connection except SSH (22); Oracle's security list does too |
+
+### Review of `v0.2.0` on staging (2026-12-09, draft — needs Track D's signature)
+
+`v0.2.0` is main at `ea98aab5`, the same commit the automated checks above ran on, deployed
+to the Oracle VM on 2026-12-09 (`deploy.py`, `--skip-review` logged pending this sign-off).
+
+| Check | Result on staging |
+|---|---|
+| M1 | Pass. 8010/8011/8080/8090 on 127.0.0.1 only; public traffic reaches the share proxy only through Tailscale Funnel (443, and 8443 for the team DB); host firewall rejects new inbound except 22. R10 accepted |
+| M2 | Pass. One key, identical in admin, recommend and bot (compared by hash); rotated with `--grace` on 2026-12-09, previous key held by the API until `--end-grace` |
+| M3 | Pass. `data/revoked_tokens.json` present (created at deploy) |
+| M4 | Pass. `/api/stats` limits 10 / 60 / 300 |
+| M5 | **Open.** `SECURITY_ALERT_WEBHOOK` not set yet (the bot can't create webhooks; Nick makes one). Alerts reach `/dash` and the admin log meanwhile |
+| M6 | Pass. No new routes since v0.1.0; changed endpoints still call `authorize(...)` (A3 36/36) |
+| M7 | Pass. No new URL fetches outside `link_policy`/`url_guard` |
+| M8 | Pass after R9's RUNBOOK fix |
+
+Evidence on staging: a captured reel became a card in 35 s, took a vote, and was deleted with
+`/api/forget`; 25 forged tokens raised the `auth_refused` alert within 0.2 s and the
+security log held no token text; an old-key link answered 200 after the graced rotation;
+load numbers in `docs/results/platform-load-staging-2026-12-09.json`. R3: real captures take
+~30 s on one worker, so ~30 waiting captures fit in the bot's 900 s wait;
+`INGEST_MAX_QUEUED=25` would refuse early instead of timing out (Nick decides).
 
 ## 4. Sign-off
 

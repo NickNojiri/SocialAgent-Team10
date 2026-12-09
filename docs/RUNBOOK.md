@@ -375,6 +375,10 @@ Use a phone off the home Wi-Fi:
   recommend before the bot (`up -d admin recommend`, then `up -d bot`). Nothing is
   refused and old links keep working; end it later with `--end-grace --confirm` and
   `up -d admin recommend`.
+  `data/` belongs to the containers' user (10001), so the script can't create its backup
+  folder there and stops before touching `.env`. First run
+  `sudo install -d -o ubuntu -g ubuntu -m 700 data/key-backups`. (Done on staging on
+  2026-12-09; the graced rotation then kept an old-key link working.)
 - **Moving laptop data to staging:** stop the stack, copy the laptop's `data/` into the
   host's `data/`, and deploy again. `data-init` fixes the file ownership.
 

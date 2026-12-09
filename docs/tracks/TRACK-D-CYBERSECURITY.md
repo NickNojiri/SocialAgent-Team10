@@ -142,7 +142,10 @@ no mentions (`AllowedMentions.none()`).
       ([`INCIDENT_RUNBOOK.md`](../INCIDENT_RUNBOOK.md))
 - [ ] **Done when:** a simulated abuse run raises an alert you can point at, and the team
       walks the runbook end to end once. The alert half: `python scripts/simulate_abuse.py`
-      and `test_security_events.py`. The walk-through is still to do.
+      and `test_security_events.py`. On staging (2026-12-09): 25 forged-token requests at
+      the live API raised the `auth_refused` alert within 0.2 s, shown on /dash and in
+      `data/security_events.jsonl` with no token text. Still to do: the Discord webhook
+      (RELEASE_REVIEW M5) and the team walk-through.
 
 ---
 

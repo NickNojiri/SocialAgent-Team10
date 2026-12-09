@@ -138,21 +138,25 @@ guild call (fail closed, 503), all existing tests pass.
       review the grace change. Contract agreed on GitHub #13, 2026-11-06: token v2 with a
       signed kind (c = per-call, max 5 min; l = link, max 30 days, never for forget,
       delete or settings) and a revocation file that must exist, so a missing one is a 503.)*
-- [ ] **Done when:** you can rotate the key on staging without downtime and without
-      breaking a live share link unannounced. Threat-model **T6**. *(Code done; needs a
-      staging host to run it on.)*
+- [x] **Done when:** you can rotate the key on staging without downtime and without
+      breaking a live share link unannounced. Threat-model **T6**. *(2026-12-09 on the
+      Oracle VM: `--grace --confirm`, admin + recommend recreated before the bot. A link
+      signed with the old key answered 200 afterwards, new tokens 200, forged 403, and the
+      bot's signed calls kept returning 200. Grace still running; end it with
+      `--end-grace` on an announced date. RELEASE_REVIEW R9 for the one snag.)*
 
 ### Phase 3 — Oct 27 – Nov 14 (140 pts)
 
 **#11 Always-on staging deployment (100)**
-- [ ] A hosted instance running around the clock; only the ports that must be open are
-      open. *(Built: `docker-compose.staging.yml` runs everything. Only `share-proxy` is
+- [x] A hosted instance running around the clock; only the ports that must be open are
+      open. *(Since 2026-11-18: Oracle Cloud VM, `v0.2.0` deployed 2026-12-09; ports
+      checked in RELEASE_REVIEW M1.)* *(Built: `docker-compose.staging.yml` runs everything. Only `share-proxy` is
       reachable from outside, the admin app sits on loopback for `/dash` over SSH, and
       `test_staging.py` pins it. **Host for now: Nick's desktop** (2026-11-06):
       `scripts/desktop_always_on.ps1` keeps it up, and SpotBot Control serves phones through a
       Cloudflare tunnel and the gatekeeper (RUNBOOK "Always on", "SpotBot Control").)*
-- [ ] Share links served over **HTTPS**. *(Three documented ways: Tailscale Funnel,
-      Cloudflare Tunnel, or Caddy with your own domain. Live once a host runs.)*
+- [x] Share links served over **HTTPS**. *(Three documented ways: Tailscale Funnel,
+      Cloudflare Tunnel, or Caddy with your own domain. Staging uses Tailscale Funnel.)*
 - [x] Deploy from a tag, with the rollback documented in `docs/RUNBOOK.md`.
       *(`scripts/deploy.py`: annotated `v*` tags only; waits for health, puts the previous
       tag back if the new one fails; `--rollback`; `deploy/deploys.log`.)*
@@ -201,13 +205,17 @@ guild call (fail closed, 503), all existing tests pass.
       `serving/capture_stats.py` the script now uses. Raw errors never reach `/api/stats`.)*
 - [x] A security panel fed by Track D's events (#32). *(/dash "Security": counts per
       kind for 5 min / 1 h and recent alerts, from `serving/security_events.py`.)*
-- [ ] Load test: how many concurrent captures before it degrades; record the number.
+- [x] Load test: how many concurrent captures before it degrades; record the number.
       *(`scripts/load_test_jobs.py` finds the queue's refusal point with a stub capture;
       the 2026-09-26 run accepted 51 in flight and first refused at a burst of 60;
       raw output and machine context are in `docs/results/platform-queue-load-2026-09-26.json`.
-      This is queue-only evidence; the real-capture number still needs a real run.)*
+      Real captures on staging, 2026-12-09: one worker does one every ~30 s; bursts of 1 / 3 /
+      6 all finished (last at 18 s / 88 s / 181 s), nothing refused or failed. So ~30
+      waiting captures fit in the bot's 900 s wait
+      (`docs/results/platform-load-staging-2026-12-09.json`; R3 in RELEASE_REVIEW.)*
 - [ ] **Done when:** the dashboard is live on staging, the load-test number is written
-      down, and v0.1 is tagged with a 3-minute demo video.
+      down, and v0.1 is tagged with a 3-minute demo video. *(Dashboard live in `v0.2.0`
+      on staging and the number is above; the demo video is still to record.)*
 
 ---
 

@@ -1,0 +1,21 @@
+{
+  "measured_at": "2026-12-09",
+  "host": "Oracle staging VM, A1.Flex arm64, 4 OCPU / 24 GB, release v0.2.0 (main ea98aab5)",
+  "config": {"INGEST_WORKERS": 1, "INGEST_MAX_QUEUED": 50, "bot_wait_s": 900},
+  "queue_stub": {
+    "command": "python scripts/load_test_jobs.py (inside the admin container)",
+    "scope": "JobQueue with a sleep-only stub; no pipeline, browser, model, or network",
+    "capacity": 51,
+    "first_level_with_refusals": 60,
+    "throughput_per_s": 19.1
+  },
+  "real_captures": {
+    "scope": "distinct public reels from fixtures/labels.jsonl, submitted at once through /api/jobs into a throwaway server id, deleted afterwards with /api/forget; timed from submit to done",
+    "levels": [
+      {"burst": 1, "accepted": 1, "refused": 0, "done": 1, "first_s": 18.1, "median_s": 18.1, "last_s": 18.1},
+      {"burst": 3, "accepted": 3, "refused": 0, "done": 3, "first_s": 12.1, "median_s": 42.2, "last_s": 88.3},
+      {"burst": 6, "accepted": 6, "refused": 0, "done": 6, "first_s": 26.3, "median_s": 74.7, "last_s": 181.0}
+    ],
+    "reading": "One worker does about one capture every 30 s. Nothing degrades except waiting time, which grows linearly: a burst of 6 finished in 3 minutes. At ~30 s each, about 30 waiting captures fit inside the bot's 900 s wait; the queue accepts 50, so captures 31-50 would time out in Discord before they finish (finding R3)."
+  }
+}
