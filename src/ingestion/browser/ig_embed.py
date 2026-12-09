@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from src.ingestion.browser.url_guard import BlockedURL, get_following
+from src.ingestion.browser.url_guard import BlockedURL, blocked_reason, get_following
 
 from src.ingestion.schemas.results import FetchStatus
 from src.ingestion.schemas.snapshot import PageSnapshot
@@ -98,6 +98,8 @@ async def try_embed_fallback(original_url: str) -> Optional[PageSnapshot]:
     log.info(f"[embed] LOGIN_WALL on main page — trying {embed_url}")
 
     try:
+        if blocked_reason(embed_url):
+            return None
         async with httpx.AsyncClient(headers=_HEADERS, timeout=_TIMEOUT) as client:
             resp = await get_following(client, embed_url)      # every redirect hop checked (T3)
     except BlockedURL as exc:
@@ -129,7 +131,8 @@ async def try_embed_fallback(original_url: str) -> Optional[PageSnapshot]:
         url=original_url,
         status=FetchStatus.OK,
         fetched_at=datetime.now(timezone.utc),
-        final_url=embed_url,
+        # This response is another representation of the original post.
+        final_url=original_url,
         meta=meta,
         html=html,
     )

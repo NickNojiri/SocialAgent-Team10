@@ -28,6 +28,7 @@ from src.ingestion.browser.url_guard import blocked_reason, guard_route
 from src.ingestion.config import IngestionSettings
 from src.ingestion.schemas.results import FetchStatus
 from src.ingestion.schemas.snapshot import PageSnapshot
+from src.ingestion.serving import link_policy
 
 # Markers that the platform is asking for an account instead of serving content.
 _LOGIN_URL_HINTS = ("/accounts/login", "/login")
@@ -82,22 +83,63 @@ class SocialSessionManager:
                 "height": self.settings.viewport_height,
             },
             locale=self.settings.locale,
+            service_workers="block",
         )
         try:
-            if urlparse(url).scheme in ("http", "https"):
-                # Every request and redirect hop is checked, not just the first URL (T3).
-                await context.route("**/*", guard_route)
             page = await context.new_page()
-            try:
-                response = await page.goto(
-                    url,
-                    wait_until="domcontentloaded",
-                    timeout=self.settings.nav_timeout_ms,
+            pending = None
+            initial_navigation = True
+            social_capture = link_policy.refusal_reason(url) is None
+            refused_login = False
+
+            def save_redirect(destination, response):
+                nonlocal pending
+                pending = (destination, response)
+
+            def recognize_login(destination):
+                nonlocal refused_login
+                parts = link_policy.public_parts(destination)
+                refused_login = (
+                    parts is not None and parts.hostname in link_policy.INSTAGRAM_HOSTS
+                    and parts.path.rstrip("/") in _LOGIN_URL_HINTS
+                    and link_policy.platform(url) == "Instagram"
                 )
+
+            async def route_capture(route):
+                nonlocal pending
+                request = route.request
+                main_document = request.resource_type == "document" and request.frame == page.main_frame
+                if main_document and pending is not None and request.url == pending[0]:
+                    _, checked_response = pending
+                    pending = None
+                    await route.fulfill(response=checked_response)
+                    return
+                await guard_route(
+                    route, social_document=social_capture and main_document,
+                    on_redirect=save_redirect if initial_navigation and main_document else None,
+                    on_refusal=recognize_login if initial_navigation and main_document else None,
+                )
+
+            if urlparse(url).scheme in ("http", "https"):
+                await context.route("**/*", route_capture)
+            try:
+                try:
+                    response = await page.goto(url, wait_until="domcontentloaded", timeout=self.settings.nav_timeout_ms)
+                except PlaywrightError:
+                    if pending is None:
+                        raise
+                    initial_navigation = False
+                    response = await page.goto(
+                        pending[0], wait_until="domcontentloaded", timeout=self.settings.nav_timeout_ms,
+                    )
             except PlaywrightTimeoutError:
                 return self._snapshot(url, FetchStatus.TIMEOUT)
             except PlaywrightError as exc:
+                if refused_login:
+                    # The pipeline can still try its fixed Instagram embed URL.
+                    return self._snapshot(url, FetchStatus.LOGIN_WALL)
                 return self._snapshot(url, FetchStatus.ERROR, error=str(exc))
+            initial_navigation = False
 
             await self._settle(page)
             await self._dismiss_login_overlay(page)

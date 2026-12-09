@@ -10,6 +10,7 @@ The bot is deliberately thin: capture, cards, and votes are HTTP calls to the
 admin app (:8010); recommendations come from the recommend service (:8003).
 """
 
+import asyncio
 import logging
 import os
 import ssl
@@ -109,6 +110,8 @@ async def on_ready():
 
     load_config()
     cards.register_dynamic_items(bot)   # keep spot buttons alive across restarts
+    # Load capture-channel settings on startup so bad pastes need no lookup.
+    await asyncio.gather(*(setup_wizard.settings_for(str(guild.id)) for guild in bot.guilds))
 
     try:
         synced = await tree.sync()
@@ -167,7 +170,9 @@ async def on_message(message: discord.Message):
     if message.author.bot:
         return
 
-    urls = cards.extract_capture_urls(message.content or "")
+    content = message.content or ""
+    urls = cards.extract_capture_urls(content)
+    unsupported = cards.unsupported_capture_links(content)
 
     # ── Capture: any IG/TikTok link, anywhere we can read — unless muted here,
     # or the server picked one reels channel in /setup and this isn't it.
@@ -176,16 +181,23 @@ async def on_message(message: discord.Message):
             return
         if not await setup_wizard.captures_here(message):
             return
+        if unsupported:
+            await _reply_unsupported_link(message, content)
         await handle_reel_capture(message, urls)
         return
 
-    # A shortened link (bit.ly…) where we'd capture: say why it's skipped (use case 29)
-    # instead of staying silent. Nothing is fetched.
-    if cards.shortened_links(message.content or ""):
+    if unsupported:
         if message.channel.id in MUTED_CHANNELS:
             return
-        if message.guild is None or await setup_wizard.captures_here(message):
-            await message.reply(cards.SHORT_LINK_REPLY, mention_author=False)
+        # A refusal must not cause an API lookup for the channel's settings.
+        if message.guild is not None:
+            cached = setup_wizard._CACHE.get(str(message.guild.id))
+            if cached is None:
+                return
+            drop = cached[1].get("drop_channel_id")
+            if drop and drop not in {str(message.channel.id), str(getattr(message.channel, "parent_id", None))}:
+                return
+        await _reply_unsupported_link(message, content)
         return
 
     # A DM with no link → gentle onboarding so the user knows what to do.
@@ -205,6 +217,11 @@ async def on_message(message: discord.Message):
                 await thread.send(data["markdown"])
         except Exception as exc:
             log.debug(f"[recommend] auto-suggest skipped: {exc}")
+
+
+async def _reply_unsupported_link(message: discord.Message, content: str) -> None:
+    reply = cards.SHORT_LINK_REPLY if cards.shortened_links(content) else cards.UNSUPPORTED_LINK_REPLY
+    await message.reply(reply, mention_author=False)
 
 
 # ── Reel capture ─────────────────────────────────────────────────────────────
@@ -515,6 +532,7 @@ async def survey_command(interaction: discord.Interaction, participant: Optional
 @bot.event
 async def on_guild_join(guild: discord.Guild):
     """One welcome in the server's system channel, pointing at paste-and-go and /setup."""
+    await setup_wizard.settings_for(str(guild.id))
     channel = guild.system_channel
     if channel is None or not channel.permissions_for(guild.me).send_messages:
         return

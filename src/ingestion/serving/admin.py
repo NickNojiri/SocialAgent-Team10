@@ -19,6 +19,7 @@ import os
 import re
 import socket
 import time
+from types import SimpleNamespace
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -60,7 +61,17 @@ from src.ingestion.serving.match import MatchError, MatchRooms
 from src.ingestion.serving.plans import (
     PlanError, apply_rsvp, open_poll, poll_summary, rsvp_summary, vote_poll,
 )
-from src.ingestion.serving.tenant_auth import SCOPE_GUEST, SCOPE_READ, TOKEN_RE, authorize, mint_token, record_link
+from src.ingestion.serving.tenant_auth import (
+    KIND_CALL,
+    SCOPE_GUEST,
+    SCOPE_READ,
+    TOKEN_RE,
+    authorize,
+    mint_token,
+    parse,
+    record_link,
+    verify_token,
+)
 from src.ingestion.sinks.chroma_sink import ChromaSink, collection_for_guild
 from src.ingestion.sinks.jsonl_sink import JsonlSink
 
@@ -368,7 +379,14 @@ def list_events(guild_id: str = "", x_tenant_token: str | None = TenantToken):
     return {"events": events, "count": len(events)}
 
 
-def _ingest_urls(body: IngestBody) -> list[str]:
+def _stored_webhook_post(url: str):
+    post = _shared_posts.fetch_url(url)
+    if post is not None and post.source_url == url and (post.caption or post.video_url):
+        return post
+    return None
+
+
+def _ingest_urls(body: IngestBody, *, trusted_webhook: bool = False) -> list[str]:
     """Validate a capture request. Garbage gets a 400 in milliseconds, never a
     browser cycle — shared by the sync endpoint and the job queue."""
     urls = [u.strip() for u in body.urls if u.strip()]
@@ -376,17 +394,21 @@ def _ingest_urls(body: IngestBody) -> list[str]:
         raise HTTPException(400, "no urls given")
     if len(urls) > _MAX_URLS_PER_INGEST:
         raise HTTPException(400, f"too many links — max {_MAX_URLS_PER_INGEST} per request")
-    bad = [u for u in urls if not u.lower().startswith(("http://", "https://"))]
-    if bad:
-        raise HTTPException(400, f"only http(s) URLs are ingestible, got: {bad[0][:80]!r}")
     for u in urls:
         # Internal targets first (T3), then the platform allowlist (use case 29).
-        reason = _internal_target(u) or link_policy.refusal_reason(u)
+        reason = _internal_target(u)
+        if reason is None:
+            trusted_key = (
+                trusted_webhook
+                and len(urls) == 1  # the signed webhook queues one shared post per job
+                and link_policy.is_webhook_synthetic(u)
+                and _stored_webhook_post(u) is not None
+            )
+            reason = None if trusted_key else link_policy.refusal_reason(u)
         if reason:
-            # The host only, never the full link: a path or query can carry anything.
-            _security.record("blocked_host", guild_id=body.guild_id, path="capture",
-                             reason=f"{link_policy._host(u) or 'no host'}: {reason}")
-            raise HTTPException(400, f"refusing to capture {u[:80]!r}: {reason}")
+            host = link_policy._host(u) or "unavailable"
+            _security.record("blocked_host", guild_id=body.guild_id, path="capture", reason=f"{host}: {reason}")
+            raise HTTPException(400, f"refusing to capture this link: {reason}")
     return urls
 
 
@@ -436,6 +458,20 @@ def _internal_target(url: str) -> str | None:
 async def _run_ingest(urls: list[str], guild_id: str = "", on_stage=None) -> dict:
     """One capture run — the sync endpoint awaits it directly, the job queue
     runs it in a worker with `on_stage` feeding the job's progress."""
+    capture_source = _capture_source
+    if any(link_policy.is_webhook_synthetic(url) for url in urls):
+        post = _stored_webhook_post(urls[0]) if len(urls) == 1 and guild_id else None
+        if post is None:
+            return {
+                "added": 0, "rejected": 0, "unreadable": len(urls), "events": [],
+                "log": ["This Instagram share is no longer available. Send the post to SpotBot again."],
+                "failures": [{"url": url, "class": "removed"} for url in urls],
+                "retryable_urls": [],
+            }
+        # Keep the payload in memory for this run so store pruning cannot send
+        # a synthetic key down the pipeline's public browser fallback.
+        capture_source = SimpleNamespace(fetch_url={urls[0]: post}.get, counts_misses=False)
+
     sink = _sink_for(guild_id)
     existing_ids = set(sink.collection.get(include=[])["ids"])  # snapshot before the run
     key = data_purge.guild_file_key(guild_id)
@@ -450,7 +486,7 @@ async def _run_ingest(urls: list[str], guild_id: str = "", on_stage=None) -> dic
         temporal_resolver=build_temporal_resolver(_settings),
         jsonl_sink=JsonlSink(_JSONL_DIR / f"{key}.jsonl" if key else _LEGACY_JSONL),
         chroma_sink=sink,
-        authed_source=_capture_source,
+        authed_source=capture_source,
         ocr_reader=_ocr_reader,
         on_stage=on_stage,
     )
@@ -498,8 +534,8 @@ async def _run_ingest(urls: list[str], guild_id: str = "", on_stage=None) -> dic
 @app.post("/api/ingest")
 async def ingest(body: IngestBody, x_tenant_token: str | None = TenantToken):
     """Synchronous capture: returns when every URL is done (the bot's default path)."""
-    _authorize_capture(body, x_tenant_token)
-    urls = _ingest_urls(body)
+    trusted_webhook = _authorize_capture(body, x_tenant_token)
+    urls = _ingest_urls(body, trusted_webhook=trusted_webhook)
     _check_capture_rate(body)
     _capture_limits.record(body.guild_id, body.user_id)
     _security.record("capture", guild_id=body.guild_id, path="capture")
@@ -554,10 +590,18 @@ _capture_limits = CaptureRateLimiter(
 )
 
 
-def _authorize_capture(body: IngestBody, token: str | None) -> None:
+def _authorize_capture(body: IngestBody, token: str | None) -> bool:
     authorize(body.guild_id, token, user_id=body.user_id)
     if body.guild_id and not body.user_id:
         raise HTTPException(400, "user_id is required for a server capture")
+    # The webhook is the only caller allowed to use /spotbot-dm/ keys. It proves
+    # that identity with a short-lived per-call token bound to its hashed ig: user.
+    return bool(
+        body.guild_id
+        and re.fullmatch(r"ig:[0-9a-f]{16}", body.user_id)
+        and parse(token) is not None  # legacy tokens have no kind or expiry
+        and verify_token(token, body.guild_id, user_id=body.user_id, kinds=(KIND_CALL,))
+    )
 
 
 def _check_capture_rate(body: IngestBody) -> None:
@@ -583,8 +627,8 @@ def _check_capture_rate(body: IngestBody) -> None:
 
 @app.post("/api/jobs", status_code=202)
 async def create_job(body: IngestBody, x_tenant_token: str | None = TenantToken):
-    _authorize_capture(body, x_tenant_token)
-    urls = _ingest_urls(body)
+    trusted_webhook = _authorize_capture(body, x_tenant_token)
+    urls = _ingest_urls(body, trusted_webhook=trusted_webhook)
     # A second paste of the same reel, or the bot's Retry button, joins the
     # capture already in flight instead of starting a second one (feature #25).
     duplicate = _jobs.find_active(body.guild_id, urls) is not None
@@ -1625,6 +1669,7 @@ _PAGE = """<!doctype html>
 </main>
 <script>
 const EMOJI={food_drink:"🍽️",cafe_dessert:"🍰",nightlife:"🍸",live_music:"🎶",market_popup:"🛍️",outdoors:"🏞️",community:"🤝",other:"📍"};
+__CAPTURE_POLICY__
 async function addManual(){
   const venue=document.getElementById('mVenue').value.trim();
   const theme=document.getElementById('mTheme').value.trim();
@@ -1670,10 +1715,13 @@ async function addUrls(){
   const ta=document.getElementById('urls'); const btn=document.getElementById('addBtn'); const st=document.getElementById('status');
   const urls=ta.value.split('\\n').map(s=>s.trim()).filter(Boolean);
   if(!urls.length){st.textContent='Paste at least one URL.';return;}
+  const refused=urls.map(u=>captureRefusal(u)).find(Boolean);
+  if(refused){st.textContent='❌ '+refused;return;}
   btn.disabled=true; st.textContent='⏳ Ingesting '+urls.length+' URL(s)… (~20–30s each)';
   try{
     const r=await fetch('/api/ingest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({urls})});
     const d=await r.json();
+    if(!r.ok)throw new Error(d.detail||'That link could not be added.');
     st.textContent=`✅ added ${d.added} · ⚠️ rejected ${d.rejected} · 🚫 unreadable ${d.unreadable}\\n`+(d.log||[]).join('\\n');
     ta.value='';
   }catch(e){st.textContent='❌ '+e;}
@@ -1683,7 +1731,7 @@ async function vote(id,delta){await fetch('/api/events/'+id+'/vote',{method:'POS
 async function del(id){if(!confirm('Remove this event?'))return;await fetch('/api/events/'+id,{method:'DELETE'});load();}
 load();
 </script>
-</body></html>"""
+</body></html>""".replace("__CAPTURE_POLICY__", link_policy.CAPTURE_SCRIPT)
 
 
 _SHARE_PAGE = """<!doctype html>

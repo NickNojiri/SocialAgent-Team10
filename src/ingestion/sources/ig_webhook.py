@@ -26,18 +26,16 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Optional
-from urllib.parse import urlsplit
 
 from src.ingestion.schemas.snapshot import RawPostSnapshot
+from src.ingestion.serving import link_policy
 
 log = logging.getLogger("ingestion.ig_webhook")
 
 SHARE_TYPES = ("ig_reel", "reel", "ig_post", "share")
 _EXTRACTOR_TAG = "ig_webhook"
 # Where a pasted (typed) link may point. Anything else in a DM is ignored, not captured.
-_LINK_HOSTS = ("instagram.com", "tiktok.com")
 _LINK_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
-_POST_PATH = re.compile(r"^/(?:reels?|p|tv)/([A-Za-z0-9_-]{5,})", re.IGNORECASE)
 _HASHTAG = re.compile(r"#(\w+)")
 _MENTION = re.compile(r"@([\w.]+)")
 _SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")
@@ -88,20 +86,11 @@ class SharedPost:
 
 def is_post_permalink(url: str) -> bool:
     """An instagram.com reel/post page (not a CDN file, profile or story)."""
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return False
-    host = (parts.hostname or "").lower()
-    return (host == "instagram.com" or host.endswith(".instagram.com")) and bool(_POST_PATH.match(parts.path))
+    return link_policy.platform(url) == "Instagram" and link_policy.refusal_reason(url) is None
 
 
 def _allowed_link(url: str) -> bool:
-    try:
-        host = (urlsplit(url).hostname or "").lower()
-    except ValueError:
-        return False
-    return any(host == h or host.endswith("." + h) for h in _LINK_HOSTS)
+    return link_policy.platform(url) in ("Instagram", "TikTok") and link_policy.refusal_reason(url) is None
 
 
 def dm_key_url(media_id: str) -> str:
@@ -217,6 +206,10 @@ class SharedPostStore:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             log.warning(f"[ig-webhook] unreadable shared post {path.name}: {exc}")
+            return None
+        if not isinstance(record, dict):
+            return None
+        if link_policy.is_webhook_synthetic(url) and record.get("capture_url") != url:
             return None
         caption = record.get("caption") or None
         media_url = record.get("media_url") or None

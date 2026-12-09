@@ -12,8 +12,15 @@ import zipfile
 import pytest
 
 from src.ingestion.serving import mobile_app
+from src.ingestion.serving import admin
 
 sync_api = pytest.importorskip("playwright.sync_api")
+
+
+def test_mobile_source_checks_the_guard_before_capture():
+    """This control-flow check runs even where the UI browser cannot launch."""
+    click = mobile_app.APP_HTML.split('const go = h("button"', 1)[1].split('}, "Add")', 1)[0]
+    assert click.index("captureRefusal(link)") < click.index("await capture(link)")
 
 
 def _mojibake(text: str) -> str:
@@ -58,7 +65,7 @@ def page():
             browser = p.chromium.launch(executable_path=exe)
         except Exception as exc:                       # no browser installed here
             pytest.skip(f"Chromium not available: {exc}")
-        pg = browser.new_page(viewport={"width": 390, "height": 844})
+        pg = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         sent = []
         pg.route("http://app.test/**", lambda route: route.fulfill(
             status=200, content_type="text/html", body=mobile_app.APP_HTML)
@@ -75,6 +82,60 @@ def test_first_run_opens_connect_with_the_download_checklist(page):
     assert page.get_by_text("Messages", exact=True).is_visible()
     assert page.locator('a[href^="https://accountscenter.instagram.com/"]').count() >= 1
     assert "null" not in page.locator("main").inner_text()
+
+
+def test_mobile_paste_guard_rejects_before_capture_or_fetch(page):
+    assert page.evaluate("captureRefusal('https://www.instagram.com/reel/ABCDE12345/')") == ""
+    assert page.evaluate("captureRefusal('https://www.tiktok.com/@user/video/7301234567890123456')") == ""
+    assert page.evaluate("captureRefusal('https://www.youtube.com/shorts/dQw4w9WgXcQ')") == ""
+    assert page.evaluate("captureRefusal('https://instagram.com.evil.example/reel/ABCDE')")
+
+    page.evaluate("""() => {
+      tab = 'spots'; pasteOpen = true; session.role = 'member'; window.__captureCalls = 0;
+      capture = async () => { window.__captureCalls += 1; };
+      render();
+    }""")
+    for invalid in (
+        "https://instagram.com.evil.example/reel/ABCDE",
+        "https:///www.instagram.com/reel/ABCDE/",
+        "https://www.instagram.com/other/../reel/ABCDE/",
+        "https://www.instagram.com./reel/ABCDE/",
+        "https://www.insta\ngram.com/reel/ABCDE/",
+    ):
+        page.get_by_label("Reel link").fill(invalid)
+        page.get_by_role("button", name="Add", exact=True).click()
+        assert "Paste a public Instagram" in page.locator("#status").inner_text()
+    assert page.evaluate("window.__captureCalls") == 0
+    assert page.sent == []
+    page.evaluate("tab = 'connect'; pasteOpen = false; render()")
+
+
+def test_admin_add_button_rejects_malformed_pastes_before_api_request(page):
+    admin_page = page.context.new_page()
+    posts = []
+
+    def respond(route):
+        if route.request.method == "POST":
+            posts.append(route.request.url)
+        if route.request.url == "http://admin.test/":
+            route.fulfill(status=200, content_type="text/html", body=admin._PAGE)
+        else:
+            route.fulfill(status=200, json={"events": []})
+
+    admin_page.route("**/*", respond)
+    try:
+        admin_page.goto("http://admin.test/")
+        for invalid in (
+            "https:///www.instagram.com/reel/ABCDE/",
+            "https://www.instagram.com/other/../reel/ABCDE/",
+            "https://www.insta\tgram.com/reel/ABCDE/",
+        ):
+            admin_page.locator("#urls").fill(invalid)
+            admin_page.locator("#addBtn").click()
+            assert "Paste a public Instagram" in admin_page.locator("#status").inner_text()
+        assert posts == []
+    finally:
+        admin_page.close()
 
 
 def test_import_reads_the_zip_on_the_phone_and_keeps_food(page):

@@ -85,7 +85,8 @@ def test_shared_reel_with_only_a_video_link_gets_a_synthetic_key():
 def test_post_shares_and_pasted_links_are_found_but_other_messages_are_not():
     delivery = _delivery(
         _reel(url="https://www.instagram.com/p/ABCDE12345/", kind="ig_post", vid=None) | {"mid": "m2"},
-        {"mid": "m3", "text": "try this https://www.instagram.com/reel/XYZ12345/?igsh=abc, and https://evil.example/x"},
+        {"mid": "m3", "text": "try this https://www.instagram.com/reel/XYZ12345/?igsh=abc, "
+                               "https://evil.instagram.com/reel/EVIL12345/, and https://evil.example/x"},
         {"mid": "m4", "attachments": [{"type": "image", "payload": {"url": "https://cdn.example/x.jpg"}}]},
         {"mid": "m5", "is_echo": True, "text": "https://www.instagram.com/reel/ECHO12345/"},
         {"mid": "m6", "is_unsupported": True},
@@ -167,7 +168,7 @@ def app_env(tmp_path, monkeypatch):
     monkeypatch.setenv("IG_SHARED_DIR", str(tmp_path / "shared"))
     monkeypatch.setenv("IG_EVENT_LOG", str(tmp_path / "events.jsonl"))
     monkeypatch.delenv("IG_ACCESS_TOKEN", raising=False)
-    monkeypatch.delenv("IG_WEBHOOK_GUILD_ID", raising=False)
+    monkeypatch.setenv("IG_WEBHOOK_GUILD_ID", "111111111111111111")
     monkeypatch.setattr(hook, "_limits", hook._SenderLimit(20, 3600))
     queued, replies = [], []
     monkeypatch.setattr(hook, "_queue_capture", lambda post: queued.append(post) or True)
@@ -204,6 +205,26 @@ def test_app_queues_a_signed_reel_and_writes_the_event_log(app_env):
     assert SharedPostStore(app_env["dir"] / "shared").fetch_url(post.capture_url) is not None
     assert app_env["replies"] == [(SENDER, "Got it! Adding this spot to SpotBot.")]
     assert SENDER not in (app_env["dir"] / "events.jsonl").read_text(encoding="utf-8")
+
+
+def test_missing_guild_acknowledges_meta_and_replies_without_saving_or_queueing(app_env, monkeypatch, caplog):
+    monkeypatch.delenv("IG_WEBHOOK_GUILD_ID")
+    message = "Fixture message about tacos"
+    delivery = _delivery(
+        _reel(url=CDN, title=message),
+        _reel(url=REEL) | {"mid": "m2"},
+    )
+    response = _post(TestClient(hook.app), delivery)
+
+    assert (response.status_code, response.text) == (200, "EVENT_RECEIVED")
+    assert app_env["queued"] == []
+    assert not (app_env["dir"] / "shared").exists()
+    # Exact equality also checks there was no normal acknowledgment.
+    assert app_env["replies"] == [(SENDER, "SpotBot isn't set up for this account yet")]
+    warnings = [record.getMessage() for record in caplog.records
+                if record.name == hook.log.name and record.levelname == "WARNING"]
+    assert warnings == ["[ig-webhook] guild is not configured"]
+    assert all(value not in warnings[0] for value in (SENDER, CDN, REEL, message))
 
 
 @pytest.mark.parametrize("secret,sign", [("wrong-secret", True), (SECRET, False)])
@@ -263,6 +284,15 @@ def test_queue_capture_signs_a_server_catalog_request(monkeypatch):
     user = sent["json"]["user_id"]
     assert user.startswith("ig:") and SENDER not in user                 # raw ids stay out of the catalog
     assert verify_token(sent["headers"]["X-Tenant-Token"], "111111111111111111", user_id=user)
+
+
+def test_synthetic_share_without_guild_never_opens_http_client(monkeypatch):
+    monkeypatch.delenv("IG_WEBHOOK_GUILD_ID", raising=False)
+    calls = []
+    monkeypatch.setattr(hook, "_http_client", lambda **kw: calls.append(kw))
+    post = SharedPost(dm_key_url("test-share"), SENDER, "ig_reel", "Best tacos")
+    assert hook._queue_capture(post) is False
+    assert calls == []
 
 
 def test_admin_capture_chain_reads_the_store_first():

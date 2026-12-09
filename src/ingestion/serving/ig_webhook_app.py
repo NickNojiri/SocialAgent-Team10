@@ -155,6 +155,12 @@ def health():
 
 
 def _handle(posts: list[SharedPost]) -> None:
+    if not _env("IG_WEBHOOK_GUILD_ID"):
+        log.warning("[ig-webhook] guild is not configured")
+        for sender in dict.fromkeys(post.sender_id for post in posts):
+            _reply(sender, "SpotBot isn't set up for this account yet")
+        return
+
     store = _store()
     for post in posts:
         if not _limits.allow(post.sender_id):
@@ -169,8 +175,10 @@ def _handle(posts: list[SharedPost]) -> None:
 
 def _queue_capture(post: SharedPost) -> bool:
     guild = _env("IG_WEBHOOK_GUILD_ID")
+    if not guild:
+        return False
     user = _sender_key(post.sender_id)
-    headers = {"X-Tenant-Token": mint_token(guild, user_id=user, kind=KIND_CALL)} if guild else {}
+    headers = {"X-Tenant-Token": mint_token(guild, user_id=user, kind=KIND_CALL)}
     try:
         with _http_client() as client:
             resp = client.post(f"{_env('ADMIN_URL', 'http://127.0.0.1:8010')}/api/jobs",

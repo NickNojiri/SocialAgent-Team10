@@ -20,6 +20,8 @@ DecompressionStream) and sends only reel links to POST /api/import. Message text
 friends' names never leave the phone; "Maya sent this" is looked up locally.
 """
 
+from src.ingestion.serving.link_policy import CAPTURE_SCRIPT
+
 MANIFEST = """{
   "name": "SpotBot",
   "short_name": "SpotBot",
@@ -78,9 +80,9 @@ APP_HTML = r"""<!doctype html>
   html, body { margin: 0; background: var(--bg); color: var(--ink);
                font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
   h1, h2, h3, .big { text-wrap: balance; }
-  button, input { font: inherit; color: inherit; }
+  button, input, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
-  button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
   a { color: #ff8fbd; }
   .app { max-width: 520px; margin: 0 auto; min-height: 100vh; padding: env(safe-area-inset-top) 0 calc(84px + env(safe-area-inset-bottom)); }
   header { position: sticky; top: 0; z-index: 3; background: rgba(11,10,20,.92); backdrop-filter: blur(10px);
@@ -95,7 +97,7 @@ APP_HTML = r"""<!doctype html>
   .chips::-webkit-scrollbar { display: none; }
   main { padding: 12px 18px; }
   .add { display: flex; gap: 8px; margin: 6px 0 14px; }
-  .add input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); }
+  .add textarea { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); resize: none; }
   .btn { border: 0; border-radius: 14px; padding: 12px 16px; font-weight: 700; background: var(--card2); }
   .btn.primary { background: var(--pink); color: #fff; }
   .btn, nav.tabs button, .pill { transition: transform .12s, background-color .2s, color .2s; }
@@ -257,6 +259,7 @@ async function api(path, opts = {}, asMe = false) {
     try { const j = await res.json(); if (j.detail && res.status === 400) msg = j.detail; } catch (e) {} throw new Error(msg); }
   return res.json();
 }
+__CAPTURE_POLICY__
 async function loadSpots() {
   if (demo) return demoSpots;
   const data = await api("/api/events?guild_id=" + encodeURIComponent(session.g));
@@ -452,9 +455,9 @@ function spotsView() {
     const check = checkCard(); if (check) wrap.append(check);
   }
   if (session.role !== "guest" && pasteOpen) {
-    const input = h("input", { type: "url", placeholder: "Paste an Instagram or TikTok link", "aria-label": "Reel link", value: sharedLink || "" });
+    const input = h("textarea", { rows: 1, inputmode: "url", placeholder: "Paste an Instagram, TikTok, or YouTube Shorts link", "aria-label": "Reel link" }, sharedLink || "");
     const go = h("button", { class: "btn primary", on: { click: async () => {
-      const link = input.value.trim(); if (!/^https?:\/\//.test(link)) { toast("Paste a reel link first"); return; }
+      const link = input.value.trim(), refusal = captureRefusal(link); if (refusal) { setStatus(refusal); return; }
       go.disabled = true; setStatus("Sending to SpotBot…");
       try { await capture(link); input.value = ""; setStatus("Saved"); spots = await loadSpots(); render(); }
       catch (err) { setStatus(err.message); } finally { go.disabled = false; }
@@ -892,4 +895,4 @@ function render() {
 </script>
 </body>
 </html>
-"""
+""".replace("__CAPTURE_POLICY__", CAPTURE_SCRIPT)

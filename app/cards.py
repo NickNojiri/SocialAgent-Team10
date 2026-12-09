@@ -17,7 +17,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Optional
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 from zoneinfo import ZoneInfo
 
 import discord
@@ -354,23 +354,39 @@ _CATEGORY_COLOR = {
     "other": 0x888780,
 }
 
-# Public IG post/reel links. The shortcode charset stops at "/" or "?", so any
-# ?igsh=… tracking suffix is dropped automatically.
-_IG_URL_RE = re.compile(
-    r"https?://(?:www\.)?instagram\.com/(?:reels?|p|tv)/[A-Za-z0-9_-]+",
+# This small parser mirrors serving/link_policy.py because the bot image cannot
+# import src/. Exact hosts matter: instagram.com.evil.example must never match.
+_LINK_START = r"(?:[A-Za-z][A-Za-z0-9+.-]*://|https?:|https?//|javascript:|file:|data:|mailto:|www\.)"
+_LINK_RE = re.compile(
+    rf"<(?P<autolink>{_LINK_START}[^\s<>]*)>(?=<|[.,!?)]*(?:\s|$))"
+    rf"|(?<![A-Za-z0-9_]){_LINK_START}\S*",
     re.IGNORECASE,
 )
-_TIKTOK_URL_RE = re.compile(
-    r"https?://(?:www\.)?tiktok\.com/(?:@[\w.]+/video/\d+|t/[\w]+)"
-    r"|https?://(?:vm|vt)\.tiktok\.com/[\w]+",
-    re.IGNORECASE,
-)
-# Use case 34: YouTube Shorts only (a full video is refused, see link_policy in src/).
-# The 11-character id stops at "?", so ?si=… share tracking is dropped.
-_YT_SHORTS_RE = re.compile(
-    r"https?://(?:www\.|m\.)?youtube\.com/shorts/[A-Za-z0-9_-]{6,}",
-    re.IGNORECASE,
-)
+_HTTP_URL = r"^https?://([A-Za-z0-9.-]+)(?::(?:80|443))?(/[^?#]*)?(?=[?#]|$)"
+_BAD_CHAR = r"[\s\x00-\x1f\x7f-\x9f\\<>\"']|%(?![0-9a-fA-F]{2})"
+_IG_HOSTS = frozenset({"instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am"})
+_TIKTOK_HOSTS = frozenset({"tiktok.com", "www.tiktok.com"})
+_TIKTOK_SHORT_HOSTS = frozenset({"vm.tiktok.com", "vt.tiktok.com"})
+_YT_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com"})
+_IG_PATH = re.compile(r"/(?:reel|reels|p|tv)/[A-Za-z0-9_-]{5,64}/?\Z", re.IGNORECASE | re.ASCII)
+_TIKTOK_PATH = re.compile(r"/(?:@[A-Za-z0-9._-]+/video/[0-9]+|t/[A-Za-z0-9_-]+|v/[0-9]+)/?\Z", re.IGNORECASE | re.ASCII)
+_TIKTOK_SHORT_PATH = re.compile(r"/[A-Za-z0-9_-]+/?\Z")
+_YT_PATH = re.compile(r"/shorts/([A-Za-z0-9_-]{11})/?\Z", re.IGNORECASE | re.ASCII)
+
+
+def _pasted_links(text: str):
+    """Keep attached text in the token. Strip surrounding prose punctuation."""
+    text = text or ""
+    wrappers = {'"': '"', "'": "'", "<": ">", "“": "”", "‘": "’"}
+    for match in _LINK_RE.finditer(text):
+        url = (match["autolink"] or match.group(0)).rstrip(".,!?")
+        while url.endswith(")") and url.count(")") > url.count("("):
+            url = url[:-1]
+        # A quote is a delimiter only when it surrounds the complete link.
+        closer = wrappers.get(text[match.start() - 1]) if match.start() else None
+        if closer and url.endswith(closer):
+            url = url[:-1].rstrip(".,!?")
+        yield url
 
 
 def app_link(base: str, guild: str, guest_token: str, user_token: str, user_id: str, name: str) -> str:
@@ -392,19 +408,21 @@ def extract_capture_urls(text: str) -> list[str]:
     """De-duplicated, normalized capturable URLs (Instagram, TikTok, YouTube Shorts) in text."""
     seen: set[str] = set()
     out: list[str] = []
-    for regex in (_IG_URL_RE, _TIKTOK_URL_RE, _YT_SHORTS_RE):
-        for match in regex.finditer(text or ""):
-            url = match.group(0).rstrip("/")
-            if regex is _YT_SHORTS_RE:
-                # One canonical form; the id is case-sensitive, so only the host is lowered.
-                url = "https://www.youtube.com/shorts/" + url.rsplit("/", 1)[1]
-                key = url
-            else:
-                key = url.lower()
-                url += "/"  # canonical trailing slash
-            if key not in seen:
-                seen.add(key)
-                out.append(url)
+    for raw in _pasted_links(text):
+        if capture_refusal(raw) is not None:
+            continue
+        parts = urlsplit(raw)
+        host = (parts.hostname or "").lower()
+        yt = _YT_PATH.fullmatch(parts.path)
+        if yt:
+            url = "https://www.youtube.com/shorts/" + yt.group(1)
+            key = url
+        else:
+            url = f"{parts.scheme.lower()}://{host}{parts.path.rstrip('/')}/"
+            key = url.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(url)
     return out
 
 
@@ -413,30 +431,65 @@ def extract_capture_urls(text: str) -> list[str]:
 SHORTENER_HOSTS = frozenset({
     "bit.ly", "bitly.com", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd",
     "buff.ly", "rebrand.ly", "cutt.ly", "shorturl.at", "tiny.cc", "rb.gy",
-    "lnkd.in", "s.id", "t.ly", "v.gd", "shorte.st", "adf.ly", "bl.ink",
+    "lnkd.in", "s.id", "t.ly", "v.gd", "shorte.st", "adf.ly", "bl.ink", "youtu.be",
 })
-_ANY_URL_RE = re.compile(r"https?://([^/\s<>\"'?#:]+)", re.IGNORECASE)
 
 SHORT_LINK_REPLY = (
     "🔗 I don't open shortened links (bit.ly, tinyurl and the like), because I can't tell "
     "where they go without following them. Paste the full Instagram, TikTok or YouTube "
     "Shorts link instead."
 )
+UNSUPPORTED_LINK_REPLY = (
+    "🔗 I can only read public Instagram reels/posts, TikTok videos, and full YouTube "
+    "Shorts links. Please paste one of those links."
+)
+
+
+def capture_refusal(url: str) -> str | None:
+    """Why a pasted URL is unsupported, with string parsing only and no network."""
+    if not isinstance(url, str) or re.search(_BAD_CHAR, url):
+        return "malformed"
+    match = re.match(_HTTP_URL, url, re.IGNORECASE | re.ASCII)
+    if not match or match[1].endswith("."):
+        return "malformed"
+    host, path = match[1].lower(), match[2] or ""
+    shortener = host in SHORTENER_HOSTS or (host.startswith("www.") and host[4:] in SHORTENER_HOSTS)
+    if shortener:
+        return "shortened"
+    if host in _IG_HOSTS:
+        return None if _IG_PATH.fullmatch(path) else "unsupported"
+    if host in _TIKTOK_HOSTS:
+        return None if _TIKTOK_PATH.fullmatch(path) else "unsupported"
+    if host in _TIKTOK_SHORT_HOSTS:
+        return None if _TIKTOK_SHORT_PATH.fullmatch(path) else "unsupported"
+    if host in _YT_HOSTS:
+        return None if _YT_PATH.fullmatch(path) else "unsupported"
+    return "unsupported"
+
+
+def unsupported_capture_links(text: str) -> list[str]:
+    """Unsupported URL-like values in a message, in order, without duplicates."""
+    out: list[str] = []
+    for url in _pasted_links(text):
+        if capture_refusal(url) is not None and url not in out:
+            out.append(url)
+    return out
 
 
 def shortened_links(text: str) -> list[str]:
     """Hosts of shortened links in `text` (e.g. ["bit.ly"]), in order, de-duplicated."""
     out: list[str] = []
-    for match in _ANY_URL_RE.finditer(text or ""):
-        host = match.group(1).rstrip(".").lower()
-        if any(host == d or host.endswith("." + d) for d in SHORTENER_HOSTS) and host not in out:
-            out.append(host)
+    for url in _pasted_links(text):
+        if capture_refusal(url) == "shortened":
+            host = urlsplit(url).hostname
+            if host not in out:
+                out.append(host)
     return out
 
 
 def extract_ig_urls(text: str) -> list[str]:
     """Instagram-only subset (kept for existing callers/tests)."""
-    return [u for u in extract_capture_urls(text) if "instagram.com" in u.lower()]
+    return [u for u in extract_capture_urls(text) if urlsplit(u).hostname in _IG_HOSTS]
 
 
 def _platform_label(source_url: str) -> str:

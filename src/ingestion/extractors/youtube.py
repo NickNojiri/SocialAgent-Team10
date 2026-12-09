@@ -16,14 +16,12 @@ read from their text, like a photo post.
 from __future__ import annotations
 
 import re
-from urllib.parse import urlparse
 
 from src.ingestion.extractors.base import HASHTAG_RE, MENTION_RE
 from src.ingestion.extractors.embedded_json import assigned_json, dig, text
 from src.ingestion.schemas.snapshot import PageSnapshot, RawPostSnapshot
+from src.ingestion.serving import link_policy
 
-_HOSTS = ("youtube.com", "m.youtube.com")
-_SHORTS_PATH = re.compile(r"^/shorts/[A-Za-z0-9_-]{6,}")
 _HANDLE_IN_URL = re.compile(r"/@([\w.-]+)")
 _SUFFIX = re.compile(r"\s*[-|]\s*YouTube\s*$", re.IGNORECASE)
 
@@ -33,9 +31,7 @@ class YouTubeShortsExtractor:
     version = "0.1"
 
     def claims(self, url: str) -> bool:
-        parsed = urlparse(url)
-        host = parsed.netloc.lower().removeprefix("www.")
-        return host in _HOSTS and bool(_SHORTS_PATH.match(parsed.path))
+        return link_policy.platform(url) == "YouTube" and link_policy.refusal_reason(url) is None
 
     def extract(self, snapshot: PageSnapshot) -> RawPostSnapshot:
         player = assigned_json(snapshot.html, "ytInitialPlayerResponse") or {}

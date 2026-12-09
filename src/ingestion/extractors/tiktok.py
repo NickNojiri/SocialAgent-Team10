@@ -10,14 +10,12 @@ when it's there it wins, since it has the whole caption and the place tag ("poi"
 """
 
 import re
-from urllib.parse import urlparse
 
 from src.ingestion.extractors.base import HASHTAG_RE, MENTION_RE
 from src.ingestion.extractors.embedded_json import dig, script_json, text
 from src.ingestion.schemas.snapshot import PageSnapshot, RawPostSnapshot, TextRole
+from src.ingestion.serving import link_policy
 
-_VIDEO_PATH = re.compile(r"^/(@[\w.]+/video/\d+|t/[\w]+|v/\d+)")
-_SHORT_HOSTS = ("vm.tiktok.com", "vt.tiktok.com")
 _ON_TIKTOK = re.compile(r"\bon TikTok\b|\|\s*TikTok\s*$", re.IGNORECASE)
 _HANDLE_IN_URL = re.compile(r"/@([\w.]+)/")
 _HANDLE_IN_TITLE = re.compile(r"@([\w.]+)")
@@ -49,11 +47,7 @@ class TikTokExtractor:
     version = "0.1"
 
     def claims(self, url: str) -> bool:
-        parsed = urlparse(url)
-        host = parsed.netloc.lower().removeprefix("www.")
-        if host in _SHORT_HOSTS:
-            return True   # share short-links redirect to a video
-        return host == "tiktok.com" and bool(_VIDEO_PATH.match(parsed.path))
+        return link_policy.platform(url) == "TikTok" and link_policy.refusal_reason(url) is None
 
     def extract(self, snapshot: PageSnapshot) -> RawPostSnapshot:
         live = _embedded_item(snapshot.html)
