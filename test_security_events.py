@@ -106,6 +106,24 @@ def test_simulated_abuse_run_raises_an_alert(monitored):
     assert "forged-token-abc" not in path.read_text(encoding="utf-8")
 
 
+def test_simulate_abuse_script_fires_on_a_fresh_clone(tmp_path):
+    """scripts/simulate_abuse.py must raise its alert even with no data/revoked_tokens.json
+    (a fresh clone): without the list every request is a 503, never the counted 403."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    # As on a fresh clone: no signing key and no revocation list configured.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SPOTBOT_")}
+    env["SECURITY_LOG"] = "off"
+    repo = Path(__file__).resolve().parent
+    done = subprocess.run([sys.executable, str(repo / "scripts" / "simulate_abuse.py")], cwd=tmp_path,
+                          env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stderr[-500:]
+    assert "auth_refused" in done.stdout
+
+
 def test_blocked_links_are_counted_by_host_only(monitored, monkeypatch):
     mon, sent, path = monitored
     client = TestClient(admin.app)

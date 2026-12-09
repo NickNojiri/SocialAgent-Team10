@@ -27,12 +27,18 @@ def main() -> int:
     ap.add_argument("--count", type=int, default=25)
     args = ap.parse_args()
 
+    tmp = Path(tempfile.mkdtemp(prefix="spotbot-sec-"))
     os.environ.setdefault("SPOTBOT_SIGNING_KEY", "simulate-abuse-throwaway-key")
+    # A fresh clone has no data/revoked_tokens.json, and without it every tenant request
+    # is a 503, not the 403 this run counts. Use an empty list in the temp folder.
+    if "SPOTBOT_REVOKED_TOKENS" not in os.environ:
+        (tmp / "revoked_tokens.json").write_text("{}\n", encoding="utf-8", newline="\n")
+        os.environ["SPOTBOT_REVOKED_TOKENS"] = str(tmp / "revoked_tokens.json")
     from fastapi.testclient import TestClient
 
     from src.ingestion.serving import admin, security_events
 
-    log_path = Path(tempfile.mkdtemp(prefix="spotbot-sec-")) / "security_events.jsonl"
+    log_path = tmp / "security_events.jsonl"
     alerts: list[str] = []
     admin._security = security_events.SecurityMonitor(log_path=log_path, notify=alerts.append)
     client = TestClient(admin.app)
