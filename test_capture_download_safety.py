@@ -16,6 +16,8 @@ def serve(monkeypatch):
     """Point httpx.stream at a fake server and record every temp file the download makes."""
     made = []
     real_mkstemp = tempfile.mkstemp
+    monkeypatch.setattr(url_guard.socket, "getaddrinfo",
+                        lambda *a: [(2, 1, 6, "", ("93.184.216.34", 0))])
 
     def tracking_mkstemp(*a, **kw):
         fd, path = real_mkstemp(*a, **kw)

@@ -371,7 +371,7 @@ def test_job_endpoint_reports_a_duplicate_submission(monkeypatch):
 
     monkeypatch.setattr(admin, "_jobs", JobQueue(slow))
     with TestClient(admin.app) as client:
-        body = {"urls": ["https://www.instagram.com/reel/AAA/"], "guild_id": "g1", "user_id": "u1"}
+        body = {"urls": ["https://www.instagram.com/reel/AAAAA/"], "guild_id": "g1", "user_id": "u1"}
         first = client.post("/api/jobs", json=body, headers=submit).json()
         second = client.post("/api/jobs", json=body, headers=submit).json()
         assert first["duplicate"] is False

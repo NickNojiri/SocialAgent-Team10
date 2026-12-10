@@ -5,14 +5,42 @@ run in CI. The live fetch path is exercised separately in test_ig_live.py.
 """
 
 import pytest
+import httpx
 
+from src.ingestion.browser import ig_embed
 from src.ingestion.browser.ig_embed import (
     _caption_from_html,
     _og_meta,
     _shortcode,
 )
+from src.ingestion.extractors.base import select_extractor
+from src.ingestion.serving import link_policy
 
 CAPTION = "Late-night birria tacos pop-up at Casa Loma in Long Beach this Friday 8pm"
+
+
+@pytest.mark.asyncio
+async def test_embed_response_uses_the_instagram_extractor(monkeypatch):
+    original = "https://www.instagram.com/reel/ABCDE/"
+    embed = "https://www.instagram.com/p/ABCDE/embed/captioned/"
+    requested = []
+
+    def respond(request):
+        requested.append(str(request.url))
+        return httpx.Response(200, text=f'<span class="Caption"><span>{CAPTION}</span></span>')
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(ig_embed, "blocked_reason", lambda url: None)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: async_client(
+        transport=httpx.MockTransport(respond), **kwargs,
+    ))
+    snapshot = await ig_embed.try_embed_fallback(original)
+    assert requested == [embed]
+    assert snapshot.url == snapshot.final_url == original
+    extractor = select_extractor(snapshot.final_url)
+    assert extractor.name == "instagram"
+    assert extractor.extract(snapshot).caption == CAPTION
+    assert link_policy.refusal_reason(embed)
 
 
 class TestShortcode:

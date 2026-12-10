@@ -10,8 +10,7 @@ the fetches themselves:
   - `get_following` / `stream_following` follow redirects one hop at a time and check
     every hop, instead of letting the HTTP client follow them blindly.
 
-A name that doesn't resolve is let through: the fetch then fails on its own, the same
-way, so there's nothing for an attacker to reach.
+A failed DNS lookup stops the request.
 """
 from __future__ import annotations
 
@@ -20,9 +19,11 @@ import re
 import socket
 from contextlib import contextmanager
 from typing import Iterator, Optional
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 import httpx
+
+from src.ingestion.serving import link_policy
 
 MAX_REDIRECTS = 5
 _INTERNAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
@@ -72,8 +73,10 @@ def blocked_reason(url: str, *, resolve: bool = True) -> Optional[str]:
         return None
     try:
         answers = socket.getaddrinfo(host, None)
-    except (socket.gaierror, UnicodeError):
-        return None                          # doesn't resolve: the fetch fails by itself
+    except (OSError, UnicodeError):
+        return "hostname could not be resolved"
+    if not answers:
+        return "hostname could not be resolved"
     for *_, sockaddr in answers:
         try:
             if _bad_ip(ipaddress.ip_address(sockaddr[0].split("%")[0])):
@@ -83,63 +86,87 @@ def blocked_reason(url: str, *, resolve: bool = True) -> Optional[str]:
     return None
 
 
-async def guard_route(route) -> None:
-    """Playwright route handler: every request the browser makes is checked (T3).
+def _redirect_url(url: str, location: str, *, social: bool = False) -> str:
+    if re.search(r"[\s\x00-\x1f\x7f-\x9f\\]", location):
+        raise BlockedURL("malformed redirect")
+    target = urlsplit(location)
+    if social and (
+        location.startswith("///")
+        or (target.scheme and not target.netloc)
+        or re.search(r"(?:^|/)(?:\.|%2e){1,2}(?:/|$)", target.path, re.I)
+    ):
+        raise BlockedURL("malformed post redirect")
+    return urldefrag(urljoin(url, location)).url
 
-    Checking only the pasted URL leaves a gap: a public page can redirect, or load a
-    resource from, an internal address. So:
 
-      - any request to a literal internal address or internal name is aborted;
-      - page loads (documents) also get the DNS check, and are fetched here with
-        redirects off. Chromium follows a redirect without asking the route handler
-        again (test_real_browser_redirect_hop_is_checked proved it), so the handler walks
-        the whole chain itself first, one hop at a time, and aborts if any hop is
-        internal. Only a chain that is safe all the way is handed back to Chromium.
-
-    Residual: Chromium then requests that chain again, so a server that answers
-    differently the second time could still redirect it inward. The first URL must be
-    an Instagram, TikTok or YouTube Shorts link (serving/link_policy.py), so that would
-    take an open redirect on one of those sites.
-
-    Non-http(s) requests (data:, blob:, file:// fixtures) are left to the browser; the
-    session manager decides which top-level schemes it opens at all.
-    """
+async def guard_route(route, *, social_document=None, on_redirect=None, on_refusal=None) -> None:
+    """Fetch checked HTTP hops ourselves and only deliver the terminal response."""
     request = route.request
     url = request.url
-    if urlsplit(url).scheme not in ("http", "https"):
-        await route.continue_()
-        return
-    is_page = request.resource_type == "document"
-    if blocked_reason(url, resolve=is_page):
-        await route.abort("blockedbyclient")
-        return
-    if not is_page:
-        await route.continue_()
-        return
     try:
-        response = await route.fetch(max_redirects=0)
-        hop, hop_url = response, url
-        for _ in range(MAX_REDIRECTS + 1):
-            location = hop.headers.get("location")
-            if not (300 <= hop.status < 400 and location):
-                break
-            hop_url = urljoin(hop_url, location)
-            if blocked_reason(hop_url):
-                await route.abort("blockedbyclient")
-                return
-            hop = await route.fetch(url=hop_url, max_redirects=0)
-        else:                               # more hops than MAX_REDIRECTS
-            await route.abort("blockedbyclient")
+        scheme = urlsplit(url).scheme
+        if scheme in ("data", "blob", "file", "about"):
+            await route.continue_()
             return
-    except Exception:                       # network failure: let the browser report it
-        await route.continue_()
-        return
-    await route.fulfill(response=response)
+        if social_document is None:
+            social_document = (
+                request.resource_type == "document" and link_policy.refusal_reason(url) is None
+            )
+        method = request.method
+        body = request.post_data_buffer
+        headers = request.headers
+        for redirects in range(MAX_REDIRECTS + 1):
+            # For post documents the pure allowlist runs before DNS.
+            if social_document and link_policy.refusal_reason(url):
+                if redirects and on_refusal is not None:
+                    on_refusal(url)
+                break
+            if blocked_reason(url):
+                break
+            response = await route.fetch(
+                url=url, method=method, max_redirects=0,
+                # Playwright inherits the intercepted body and headers unless
+                # given explicit overrides, even when the target URL changes.
+                post_data=body if body is not None else b"",
+                headers=headers or {"accept": "*/*"},
+            )
+            location = response.headers.get("location")
+            if not (300 <= response.status < 400 and location):
+                if redirects and on_redirect is not None:
+                    # The session will navigate to this checked URL and consume
+                    # this response from memory, so relative resources use its origin.
+                    on_redirect(url, response)
+                    await route.abort("aborted")
+                else:
+                    await route.fulfill(response=response)
+                return
+            destination = _redirect_url(url, location, social=social_document)
+            changes_to_get = (
+                (response.status in (301, 302) and method == "POST")
+                or (response.status == 303 and method not in ("GET", "HEAD"))
+            )
+            if changes_to_get:
+                method, body = "GET", None
+                headers = {
+                    name: value for name, value in headers.items()
+                    if not name.lower().startswith("content-")
+                    and name.lower() not in {"expect", "trailer", "transfer-encoding"}
+                }
+            if urlsplit(url)[:2] != urlsplit(destination)[:2]:
+                headers = {
+                    name: value for name, value in headers.items()
+                    if name.lower() not in {"authorization", "cookie", "host", "proxy-authorization"}
+                }
+            url = destination
+    except Exception:
+        # Any DNS, parsing, or route-fetch error closes the route.
+        pass
+    await route.abort("blockedbyclient")
 
 
-def _next_hop(resp: httpx.Response, url: str) -> Optional[str]:
+def _next_hop(resp: httpx.Response, url: str, *, social: bool = False) -> Optional[str]:
     if resp.is_redirect and resp.headers.get("location"):
-        return urljoin(url, resp.headers["location"])
+        return _redirect_url(url, resp.headers["location"], social=social)
     return None
 
 
@@ -147,12 +174,12 @@ async def get_following(client: httpx.AsyncClient, url: str, **kw) -> httpx.Resp
     """GET `url`, following up to MAX_REDIRECTS redirects, each checked before it's requested."""
     for _ in range(MAX_REDIRECTS + 1):
         resp = await client.get(url, follow_redirects=False, **kw)
-        nxt = _next_hop(resp, url)
+        nxt = _next_hop(resp, url, social=True)
         if nxt is None:
             return resp
-        reason = blocked_reason(nxt)
+        reason = link_policy.refusal_reason(nxt) or blocked_reason(nxt)
         if reason:
-            raise BlockedURL(f"redirect to {nxt!r} refused: {reason}")
+            raise BlockedURL(f"redirect refused: {reason}")
         url = nxt
     raise BlockedURL("too many redirects")
 
@@ -168,6 +195,6 @@ def stream_following(url: str, **kw) -> Iterator[httpx.Response]:
                 return
         reason = blocked_reason(nxt)
         if reason:
-            raise BlockedURL(f"redirect to {nxt!r} refused: {reason}")
+            raise BlockedURL(f"redirect refused: {reason}")
         url = nxt
     raise BlockedURL("too many redirects")

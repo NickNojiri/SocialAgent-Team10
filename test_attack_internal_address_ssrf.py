@@ -117,6 +117,7 @@ async def test_embed_fallback_does_not_follow_redirect_to_internal_address(monke
     initial_url = "https://www.instagram.com/p/ABC123/embed/captioned/"
     internal_url = "http://127.0.0.1/admin"
     requested_urls = []
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a: [(2, 1, 6, "", ("93.184.216.34", 0))])
 
     def fake_server(request):
         requested_urls.append(str(request.url))
@@ -146,6 +147,7 @@ def test_video_download_does_not_follow_redirect_to_internal_address(monkeypatch
     initial_url = "https://media.example/video.mp4"
     internal_url = "http://169.254.169.254/latest/meta-data/"
     requested_urls = []
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a: [(2, 1, 6, "", ("93.184.216.34", 0))])
 
     def fake_server(request):
         requested_urls.append(str(request.url))

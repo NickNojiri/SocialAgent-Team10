@@ -34,7 +34,7 @@ class TestClaims:
 
     def test_router_prefers_tiktok_over_generic(self):
         assert select_extractor(TT_URL).name == "tiktok"
-        assert select_extractor("https://www.instagram.com/reel/X/").name == "instagram"
+        assert select_extractor("https://www.instagram.com/reel/ABCDE/").name == "instagram"
 
 
 class TestExtract:

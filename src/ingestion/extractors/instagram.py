@@ -9,13 +9,12 @@ reliably appears in og:description, shaped like:
 """
 
 import re
-from urllib.parse import urlparse
 
 from src.ingestion.extractors.base import HASHTAG_RE, MENTION_RE
 from src.ingestion.extractors.comments import comments_from_html
 from src.ingestion.schemas.snapshot import PageSnapshot, RawPostSnapshot, TextRole
+from src.ingestion.serving import link_policy
 
-_POST_PATH = re.compile(r"^/(p|reel|reels|tv)/")
 # Tolerates straight and typographic quotes around the caption. The trailing
 # class tolerates IG's '". ' ending (closing quote + period + space) — anchoring
 # strictly on the quote made the whole preamble leak into the caption.
@@ -39,9 +38,7 @@ class InstagramExtractor:
     version = "0.1"
 
     def claims(self, url: str) -> bool:
-        parsed = urlparse(url)
-        host = parsed.netloc.lower().removeprefix("www.")
-        return host in ("instagram.com", "instagr.am") and bool(_POST_PATH.match(parsed.path))
+        return link_policy.platform(url) == "Instagram" and link_policy.refusal_reason(url) is None
 
     def extract(self, snapshot: PageSnapshot) -> RawPostSnapshot:
         # Rendered caption beats the og: excerpt when text isolation found one.

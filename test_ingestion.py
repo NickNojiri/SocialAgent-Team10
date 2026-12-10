@@ -135,7 +135,7 @@ class TestInstagramExtractor:
     def test_claims_post_and_reel_urls(self):
         extractor = InstagramExtractor()
         assert extractor.claims("https://www.instagram.com/p/ABC123/")
-        assert extractor.claims("https://instagram.com/reel/XYZ/")
+        assert extractor.claims("https://instagram.com/reel/XYZ12/")
         assert not extractor.claims("https://www.instagram.com/someuser/")
         assert not extractor.claims("https://example.com/p/ABC123/")
 

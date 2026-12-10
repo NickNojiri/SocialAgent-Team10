@@ -22,6 +22,7 @@ def _never_set_up(monkeypatch):
         return {"drop_channel_id": None, "home_city": "", "updated_at": 0}
 
     monkeypatch.setattr(setup_wizard, "settings_for", defaults)
+    monkeypatch.setattr(setup_wizard, "_CACHE", {"99": (0, {"drop_channel_id": None})})
 
 
 class FakeChannel:
@@ -79,6 +80,73 @@ class TestOnMessageRouting:
         assert calls == []
         assert len(replies) == 1 and "shortened links" in replies[0][0]
         assert replies[0][1].get("mention_author") is False
+
+    @pytest.mark.parametrize("url", [
+        "https://instagram.com.evil.example/reel/ABCDE",
+        "https:/www.instagram.com/reel/ABCDE/",
+        "https:///www.instagram.com/reel/ABCDE/",
+        "https://www.instagram.com/other/../reel/ABCDE/",
+        "https://www.instagram.com/reel/",
+        "https://www.insta\tgram.com/reel/ABCDE/",
+        "https://www.instagram.com/reel/ABCDE/\"extra",
+        "https://www.instagram.com/reel/ABCDE/'extra",
+        'https://www.instagram.com/reel/ABCDE/"',
+    ])
+    async def test_unsupported_link_is_refused_before_capture_or_recommendation(self, monkeypatch, url):
+        """Feature #14: an unsafe paste cannot reach either HTTP-backed path."""
+        calls = self._patch_capture(monkeypatch)
+
+        lookups, recommendations = [], []
+
+        async def lookup(*args):
+            lookups.append(args)
+
+        async def recommend(*args):
+            recommendations.append(args)
+            return {}
+
+        monkeypatch.setattr(setup_wizard, "captures_here", lookup)
+        monkeypatch.setattr(bot, "call_recommend", recommend)
+        monkeypatch.setattr(bot, "SUGGESTION_CHANNELS", {1})
+        msg = make_message("try " + url)
+        replies = []
+
+        async def reply(text, **kwargs):
+            replies.append((text, kwargs))
+
+        msg.reply = reply
+        await bot.on_message(msg)
+        assert calls == lookups == recommendations == []
+        assert len(replies) == 1 and "only read" in replies[0][0]
+        assert replies[0][1].get("mention_author") is False
+
+    async def test_refusals_respect_capture_channels_and_keep_supported_pastes(self, monkeypatch):
+        calls = self._patch_capture(monkeypatch)
+        recommendations = []
+
+        async def recommend(*args):
+            recommendations.append(args)
+            return {}
+
+        monkeypatch.setattr(bot, "call_recommend", recommend)
+        monkeypatch.setattr(bot, "SUGGESTION_CHANNELS", {1, 2})
+        monkeypatch.setitem(setup_wizard._CACHE, "99", (0, {"drop_channel_id": "1"}))
+        malformed = 'https://www.instagram.com/reel/ABCDE/"extra'
+        outside = make_message(malformed, channel_id=2)
+        await bot.on_message(outside)  # Fake message has no reply method.
+        assert calls == []
+
+        mixed = make_message(f"({REEL}), {malformed}")
+        replies = []
+
+        async def reply(text, **kwargs):
+            replies.append(text)
+
+        mixed.reply = reply
+        await bot.on_message(mixed)
+        assert calls == [[REEL]]
+        assert recommendations == []
+        assert replies and "only read" in replies[0]
 
     async def test_shortened_link_in_muted_channel_stays_silent(self, monkeypatch):
         self._patch_capture(monkeypatch)

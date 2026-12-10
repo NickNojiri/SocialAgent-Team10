@@ -55,6 +55,49 @@ def test_extract_capture_urls_includes_tiktok():
     assert cards.extract_ig_urls(text) == ["https://www.instagram.com/reel/DZXT8n7p8ME/"]
 
 
+def test_capture_url_parser_accepts_only_exact_supported_shapes():
+    text = (
+        "https://instagr.am/p/ABC123/ "
+        "https://www.tiktok.com/v/7301234567890123456 "
+        "https://m.youtube.com/shorts/aBc123XyZ_9?si=tracking"
+    )
+    assert cards.extract_capture_urls(text) == [
+        "https://instagr.am/p/ABC123/",
+        "https://www.tiktok.com/v/7301234567890123456/",
+        "https://www.youtube.com/shorts/aBc123XyZ_9",
+    ]
+
+
+def test_quoted_and_wrapped_urls_keep_ordinary_punctuation_support():
+    expected = [
+        "https://www.instagram.com/reel/ABCDE/",
+        "https://www.instagram.com/p/FGHIJ/",
+        "https://www.instagram.com/reel/KLMNO/",
+        "https://www.instagram.com/reel/PQRST/",
+    ]
+    text = f'"{expected[0]}", <{expected[1]}><{expected[2]}> and ({expected[3]}).'
+    assert cards.extract_capture_urls(text) == expected
+    assert cards.unsupported_capture_links(text) == []
+
+
+@pytest.mark.parametrize("url", [
+    "https://instagram.com.evil.example/reel/ABCDE/",
+    "https://evil.instagram.com/reel/ABCDE/",
+    "https://www.instagram.com/someprofile/",
+    "https://www.tiktok.com/@user",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "https://youtu.be/dQw4w9WgXcQ",
+    "javascript:alert(1)",
+    "file:///etc/passwd",
+    "ftp://example.com/video",
+    "custom://example.com/video",
+    "mailto:user@example.com",
+])
+def test_unsupported_capture_links_are_identified_without_partial_matches(url):
+    assert cards.extract_capture_urls(url) == []
+    assert cards.unsupported_capture_links(url) == [url]
+
+
 def test_extract_ig_urls_ignores_non_posts():
     assert cards.extract_ig_urls("no links here") == []
     assert cards.extract_ig_urls("https://example.com/reel/abc/") == []
