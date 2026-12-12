@@ -13,6 +13,9 @@ puts together an outing the group can vote on.
 
 No spreadsheets. No copy-paste. Paste a link, get a plan.
 
+> **CECS 456 grader:** the machine-learning project (the M2 place picker) and how to run it are in
+> [docs/CECS456_PROJECT.md](docs/CECS456_PROJECT.md).
+
 ![A captured reel rendered as a spot card with vote buttons](docs/images/discord_spot_card.png)
 
 ---
