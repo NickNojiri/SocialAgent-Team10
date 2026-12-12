@@ -44,7 +44,8 @@ NEEDS = [
     Need("data/places/index.parquet", "retrain", "zip", "places lookup (candidate check)"),
 ]
 PACKAGES = {"torch": "run", "transformers": "run", "pandas": "retrain", "pyarrow": "retrain", "scipy": "retrain",
-            "sklearn": "retrain", "rapidfuzz": "retrain", "ftfy": "retrain", "wordninja": "retrain"}
+            "sklearn": "retrain", "rapidfuzz": "retrain", "ftfy": "retrain", "wordninja": "retrain",
+            "gender_guesser": "retrain"}
 
 
 def download_link(guide: Path = GUIDE) -> str:

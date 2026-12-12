@@ -10,3 +10,4 @@ scikit-learn
 rapidfuzz
 ftfy
 wordninja
+gender-guesser
