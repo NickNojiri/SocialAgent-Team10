@@ -37,13 +37,33 @@ scoring is about 0.2 s per reel on CPU.
 - **Not in git** (they hold scraped post text, and the model is 465 MB): the prepared inputs
   under `data/experiments/` (speech/OCR `*_av.jsonl`, `accounts.jsonl`), the silver burner labels,
   and the trained model `data/models/reranker_v5_tune_e5_frac1.0/`.
-  **Download:** `<LINK TO data.zip>`. Unzip it at the repo root so the folders land in `data/`.
+  **Download:** `<LINK TO data.zip>`. Unzip it at the repo root so the folders land in `data/`
+  (it also holds `fixtures/labels.inbox.jsonl`, the burner reels behind the silver labels).
 
-## 3. Reproduce the numbers
+Then check that everything is in place. It lists each file, and for anything missing, where it
+goes and where to get it:
 
 ```bash
-# Rules vs rules + M2 on dev, with the saved model (minutes)
+python scripts/cecs456_check.py
+```
+
+## 3. Demo (CPU, under a minute)
+
+```bash
+python scripts/cecs456_demo.py
+```
+
+For five fixed dev reels it prints the start of the caption, the rule parser's venue, M2's venue
+and the gold venue: two reels M2 fixes, two both get right, and one M2 gets wrong.
+
+## 4. Reproduce the numbers
+
+```bash
+# Rules vs rules + M2 on dev, with the saved model (about 30 s on CPU)
 python -m src.ingestion.pipeline.place_picker --model data/models/reranker_v5_tune_e5_frac1.0 --split dev
+# prints: dev: 94 reels with a venue label
+#           rules alone   69/94 (73.4%)
+#           rules + M2    71/94 (75.5%)   McNemar p=0.754
 
 # Retrain M2 from scratch (the final setting; seeds 14 and 15 confirm it)
 python experiments/burner_study/ml_reranker.py --clean --parser-pick --recipe-cue --dev-plus --epochs 5 --seed 13 --tag v5_tune_e5
@@ -57,9 +77,31 @@ python experiments/burner_study/b3_ollama.py         # B3 zero-shot LLM (needs O
 python experiments/burner_study/compare_models.py    # side-by-side table, Wilson CIs, McNemar
 ```
 
+**Two different dev numbers, on purpose.** The 62.0% / 74.2% dev row in the table is
+`ml_reranker.py`'s own score on all 271 dev reels (including reels with no venue), with the
+prepared inputs from `data/experiments/`; it is what the model was chosen on. The `place_picker`
+command above scores the *product policy* (M2 can replace the rules' pick, "no venue" keeps it)
+on only the 94 dev reels that have a venue, from the labels in git alone. The test row uses that
+same product policy on the 157 test reels with a venue.
+
 **The held-out test split** was read once for the report with
 `experiments/burner_study/final_test_read.py`. Running it again works, but every run is appended
 to `docs/results/TEST_LEDGER.md`, because the test split is meant to be read only for reporting.
+
+## Troubleshooting
+
+- **No GPU.** Nothing needs one. The demo, the dev evaluation and the test read run on CPU;
+  only retraining is slow without a GPU (about 1 h).
+- **Installing torch on Windows.** Use 64-bit Python 3.11–3.13 from python.org (not the
+  Microsoft Store build). If `pip install torch` finds no matching version, install the CPU
+  build directly: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
+- **"M2 model folder not found" or a missing file.** Run `python scripts/cecs456_check.py`;
+  it names the missing file and where it goes. The model must end up at
+  `data/models/reranker_v5_tune_e5_frac1.0/` (unzip at the repo root, not inside `data/`).
+- **SSL errors from pip behind a school or company network.** `pip install truststore` and
+  rerun pip with `--use-feature=truststore`.
+- **First run is slow.** Loading the 470 MB model takes 10–20 s; after that each reel takes
+  about 0.2 s on CPU.
 
 ## Where the code is
 
@@ -70,3 +112,4 @@ to `docs/results/TEST_LEDGER.md`, because the test split is meant to be read onl
 | Rule parser (B1) | `src/ingestion/pipeline/normalizer.py` |
 | Metrics, splits, McNemar, test ledger | `src/ingestion/eval.py` |
 | Input cleaning and audit | `experiments/burner_study/clean_inputs.py`, `input_audit.py` |
+| Setup check and demo | `scripts/cecs456_check.py`, `scripts/cecs456_demo.py` |
