@@ -23,8 +23,7 @@ Full write-ups: [results/2026-10-22-ml-project.md](results/2026-10-22-ml-project
 git clone https://github.com/NickNojiri/SocialAgent-Team10 && cd SocialAgent-Team10
 python -m venv .venv
 . .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r requirements.txt -r requirements-ingestion.txt
-pip install "torch>=2.2" "transformers>=4.40"   # the ML models need these; they're optional for the bot
+pip install -r requirements.txt -r requirements-ingestion.txt -r requirements-cecs456.txt
 ```
 
 A GPU is optional. Training M2 takes about 20 min on a GPU and about 1 h on a laptop CPU;
@@ -95,6 +94,10 @@ to `docs/results/TEST_LEDGER.md`, because the test split is meant to be read onl
 - **Installing torch on Windows.** Use 64-bit Python 3.11–3.13 from python.org (not the
   Microsoft Store build). If `pip install torch` finds no matching version, install the CPU
   build directly: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
+- **`pip install torch` fails with "No such file or directory" on a long `.h` path (Windows).**
+  That's Windows' 260-character path limit. Clone into a short folder such as `C:\src\`, or turn
+  on long paths (`Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem
+  LongPathsEnabled 1` as admin, then reopen the terminal), delete `.venv` and reinstall.
 - **"M2 model folder not found" or a missing file.** Run `python scripts/cecs456_check.py`;
   it names the missing file and where it goes. The model must end up at
   `data/models/reranker_v5_tune_e5_frac1.0/` (unzip at the repo root, not inside `data/`).

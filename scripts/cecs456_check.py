@@ -43,7 +43,8 @@ NEEDS = [
     Need("fixtures/labels.inbox.jsonl", "retrain", "zip", "burner reels the silver labels refer to"),
     Need("data/places/index.parquet", "retrain", "zip", "places lookup (candidate check)"),
 ]
-PACKAGES = {"torch": "run", "transformers": "run", "pandas": "retrain", "pyarrow": "retrain"}
+PACKAGES = {"torch": "run", "transformers": "run", "pandas": "retrain", "pyarrow": "retrain", "scipy": "retrain",
+            "sklearn": "retrain", "rapidfuzz": "retrain", "ftfy": "retrain", "wordninja": "retrain"}
 
 
 def download_link(guide: Path = GUIDE) -> str:
@@ -88,8 +89,7 @@ def main() -> int:
     if any(n.source == "git" for n in any_gone):
         print("\nMissing tracked files: run `git checkout -- fixtures` or re-clone the repo.")
     if pkgs:
-        print('\nMissing packages: pip install "torch>=2.2" "transformers>=4.40"'
-              + (" pandas pyarrow" if {"pandas", "pyarrow"} & set(pkgs) else ""))
+        print("\nMissing packages: pip install -r requirements-cecs456.txt")
     ready = not run_gone and not {k for k, u in pkgs.items() if u == "run"}
     print("\nReady: demo and dev evaluation can run." if ready
           else "\nNot ready: fix the MISSING lines under 'Demo and dev evaluation' first.")

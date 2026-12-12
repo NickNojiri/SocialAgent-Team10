@@ -1,0 +1,12 @@
+# CECS 456 M2 project (docs/CECS456_PROJECT.md): the ML models and the retraining scripts.
+# Not needed by the bot. Install after requirements.txt and requirements-ingestion.txt.
+torch>=2.2
+transformers>=4.40
+# retraining M2 and the baselines (experiments/burner_study/)
+pandas
+pyarrow
+scipy
+scikit-learn
+rapidfuzz
+ftfy
+wordninja
