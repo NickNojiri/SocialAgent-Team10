@@ -32,9 +32,12 @@ scoring is about 0.2 s per reel on CPU.
 ## 2. Get the data and the trained model
 
 - **Labels and splits are in git:** `fixtures/labels.jsonl` (gold labels) and
-  `fixtures/splits.json` (frozen train/dev/test split, grouped by creator).
-- **The trained model** (465 MB, too big for git) is all the demo and the dev evaluation need.
-  **Download:** `<LINK TO model.zip>`. Unzip it at the repo root so it lands in
+  `fixtures/splits.json` (frozen train/dev/test split). Train and dev share no creators. Test is
+  older and was split by URL: 35 of its 157 venue reels are from 24 creators M2 also trained on
+  (no reel is in both).
+- **The trained model** (a 398 MB zip, too big for git) is all the demo and the dev evaluation need.
+  **Download:** https://github.com/NickNojiri/SocialAgent-Team10/releases/download/cecs456-m2-v5/model.zip
+  Unzip it at the repo root so it lands in
   `data/models/reranker_v5_tune_e5_frac1.0/`.
 - **The retraining inputs (`data.zip`) are not public.** They hold scraped post text and public
   profile details of real accounts: the prepared inputs under `data/experiments/` (speech/OCR
@@ -81,7 +84,8 @@ python experiments/burner_study/compare_models.py    # side-by-side table, Wilso
 
 **Two different dev numbers, on purpose.** The 62.0% / 74.2% dev row in the table is
 `ml_reranker.py`'s own score on all 271 dev reels (including reels with no venue), with the
-prepared inputs from `data/experiments/`; it is what the model was chosen on. The `place_picker`
+prepared inputs from `data/experiments/`; it is what the model was chosen on, and it needs
+`data.zip`. It is seed 13, the published model; seeds 14 and 15 score 72.0% and 73.4%. The `place_picker`
 command above scores the *product policy* (M2 can replace the rules' pick, "no venue" keeps it)
 on only the 94 dev reels that have a venue, from the labels in git alone. The test row uses that
 same product policy on the 157 test reels with a venue.
