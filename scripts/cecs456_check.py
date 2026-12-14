@@ -23,25 +23,25 @@ MODEL = "data/models/reranker_v5_tune_e5_frac1.0"
 class Need:
     path: str
     use: str           # "run" = demo + dev evaluation; "retrain" = retraining M2 / baselines
-    source: str        # "git" or "zip"
+    source: str        # "git", "model" (model.zip, public) or "data" (data.zip, on request)
     what: str
 
 
 NEEDS = [
     Need("fixtures/labels.jsonl", "run", "git", "gold labels"),
     Need("fixtures/splits.json", "run", "git", "frozen train/dev/test split"),
-    Need(f"{MODEL}/config.json", "run", "zip", "trained M2"),
-    Need(f"{MODEL}/model.safetensors", "run", "zip", "trained M2 weights (~470 MB)"),
-    Need(f"{MODEL}/tokenizer.json", "run", "zip", "M2 tokenizer"),
-    Need(f"{MODEL}/tokenizer_config.json", "run", "zip", "M2 tokenizer settings"),
-    Need("data/experiments/pilot_av.jsonl", "retrain", "zip", "speech / on-screen text"),
-    Need("data/experiments/av_run.jsonl", "retrain", "zip", "speech / on-screen text"),
-    Need("data/experiments/dev_av.jsonl", "retrain", "zip", "speech / on-screen text (dev)"),
-    Need("data/experiments/accounts.jsonl", "retrain", "zip", "poster account types"),
-    Need("data/experiments/review_decisions", "retrain", "zip", "reviewed burner labels"),
-    Need("data/dm_firstpass.json", "retrain", "zip", "silver burner labels"),
-    Need("fixtures/labels.inbox.jsonl", "retrain", "zip", "burner reels the silver labels refer to"),
-    Need("data/places/index.parquet", "retrain", "zip", "places lookup (candidate check)"),
+    Need(f"{MODEL}/config.json", "run", "model", "trained M2"),
+    Need(f"{MODEL}/model.safetensors", "run", "model", "trained M2 weights (~470 MB)"),
+    Need(f"{MODEL}/tokenizer.json", "run", "model", "M2 tokenizer"),
+    Need(f"{MODEL}/tokenizer_config.json", "run", "model", "M2 tokenizer settings"),
+    Need("data/experiments/pilot_av.jsonl", "retrain", "data", "speech / on-screen text"),
+    Need("data/experiments/av_run.jsonl", "retrain", "data", "speech / on-screen text"),
+    Need("data/experiments/dev_av.jsonl", "retrain", "data", "speech / on-screen text (dev)"),
+    Need("data/experiments/accounts.jsonl", "retrain", "data", "poster account types"),
+    Need("data/experiments/review_decisions", "retrain", "data", "reviewed burner labels"),
+    Need("data/dm_firstpass.json", "retrain", "data", "silver burner labels"),
+    Need("fixtures/labels.inbox.jsonl", "retrain", "data", "burner reels the silver labels refer to"),
+    Need("data/places/index.parquet", "retrain", "data", "places lookup (candidate check)"),
 ]
 PACKAGES = {"torch": "run", "transformers": "run", "pandas": "retrain", "pyarrow": "retrain", "scipy": "retrain",
             "sklearn": "retrain", "rapidfuzz": "retrain", "ftfy": "retrain", "wordninja": "retrain",
@@ -49,11 +49,11 @@ PACKAGES = {"torch": "run", "transformers": "run", "pandas": "retrain", "pyarrow
 
 
 def download_link(guide: Path = GUIDE) -> str:
-    """The data.zip link written in the guide, or a note that it is still a placeholder."""
+    """The model.zip link written in the guide, or a note that it is still a placeholder."""
     text = guide.read_text(encoding="utf-8") if guide.exists() else ""
     m = re.search(r"\*\*Download:\*\*\s*`?([^`\s]+)`?", text)
     link = m.group(1).rstrip(".,;)") if m else ""
-    return link if link.startswith("http") else "the data.zip link in docs/CECS456_PROJECT.md, section 2"
+    return link if link.startswith("http") else "the model.zip link in docs/CECS456_PROJECT.md, section 2"
 
 
 def missing(repo: Path = REPO, needs: list[Need] = NEEDS) -> list[Need]:
@@ -84,9 +84,11 @@ def main() -> int:
 
     run_gone = [n for n in NEEDS if n.path in gone and n.use == "run"]
     any_gone = [n for n in NEEDS if n.path in gone]
-    if any(n.source == "zip" for n in any_gone):
-        print(f"\nMissing data files: download data.zip from {link}\n"
-              "and unzip it at the repo root (it holds data/... and fixtures/labels.inbox.jsonl).")
+    if any(n.source == "model" for n in any_gone):
+        print(f"\nMissing model: download model.zip from {link}\nand unzip it at the repo root.")
+    if any(n.source == "data" for n in any_gone):
+        print("\nMissing retraining inputs (optional): data.zip holds scraped post text and profile details,\n"
+              "so it isn't public. Ask Nicholas for it, then unzip it at the repo root.")
     if any(n.source == "git" for n in any_gone):
         print("\nMissing tracked files: run `git checkout -- fixtures` or re-clone the repo.")
     if pkgs:

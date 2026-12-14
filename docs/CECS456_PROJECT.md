@@ -33,11 +33,14 @@ scoring is about 0.2 s per reel on CPU.
 
 - **Labels and splits are in git:** `fixtures/labels.jsonl` (gold labels) and
   `fixtures/splits.json` (frozen train/dev/test split, grouped by creator).
-- **Not in git** (they hold scraped post text, and the model is 465 MB): the prepared inputs
-  under `data/experiments/` (speech/OCR `*_av.jsonl`, `accounts.jsonl`), the silver burner labels,
-  and the trained model `data/models/reranker_v5_tune_e5_frac1.0/`.
-  **Download:** `<LINK TO data.zip>`. Unzip it at the repo root so the folders land in `data/`
-  (it also holds `fixtures/labels.inbox.jsonl`, the burner reels behind the silver labels).
+- **The trained model** (465 MB, too big for git) is all the demo and the dev evaluation need.
+  **Download:** `<LINK TO model.zip>`. Unzip it at the repo root so it lands in
+  `data/models/reranker_v5_tune_e5_frac1.0/`.
+- **The retraining inputs (`data.zip`) are not public.** They hold scraped post text and public
+  profile details of real accounts: the prepared inputs under `data/experiments/` (speech/OCR
+  `*_av.jsonl`, `accounts.jsonl`), the silver burner labels, `fixtures/labels.inbox.jsonl` and the
+  places index. Only the M2 retraining and baseline scripts in section 4 use them. **Instructor:**
+  ask Nicholas and he will share them with you directly.
 
 Then check that everything is in place. It lists each file, and for anything missing, where it
 goes and where to get it:
