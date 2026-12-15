@@ -194,7 +194,11 @@ class Driver:
         elif label.startswith("an hour passes"):
             self.q.sweep(now=time.time() + 10 ** 9)
         elif label.startswith("server asks"):
-            self.q.forget_guild(GUILD)
+            if "refused" in label:
+                with pytest.raises(RuntimeError):
+                    self.q.forget_guild(GUILD)
+            else:
+                self.q.forget_guild(GUILD)
         else:                                     # pragma: no cover
             raise AssertionError(f"unknown step {label!r}")
 
@@ -231,7 +235,8 @@ def _model_view(s, n):
 
 KINDS = ("new job", "reused", "queue full", "worker picks", "attempt: ok", "network error",
          "bad post", "timed out", "back-off ends", "service stops", "service killed",
-         "an hour passes", "server asks")
+         "an hour passes", "server asks to delete its data -> refused",
+         "server asks to delete its data")
 
 
 async def _replay(cfg, walk_seed: int, length: int, monkeypatch, seen: set) -> int:

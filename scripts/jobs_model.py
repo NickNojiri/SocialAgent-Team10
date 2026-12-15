@@ -277,7 +277,9 @@ def steps(cfg: Config, s: State):
                if s.mem[j].state not in TERMINAL]
         yield "an hour passes; sweep() drops finished jobs", nxt, bad
     nxt = _forget(cfg, s)
-    if nxt is not None and nxt != s:
+    if nxt is None:
+        yield "server asks to delete its data -> refused, a capture is in progress", s, []
+    elif nxt != s:
         yield "server asks to delete its data", nxt, []
 
 
