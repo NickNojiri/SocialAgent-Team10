@@ -582,6 +582,7 @@ class JobQueue:
             job.recoveries += 1
             job.state = "queued"
             job.stage = "queued"
+            job.finished_at = None        # a row from before 2026-12-15 may carry a stop's stamp
             job.touch()
             self._jobs[job.id] = job
             self._save(job)
@@ -593,11 +594,16 @@ class JobQueue:
         return counts
 
     def sweep(self, now: Optional[float] = None) -> int:
-        """Drop finished jobs older than the TTL. Returns how many were removed."""
+        """Drop finished jobs older than the TTL. Returns how many were removed.
+
+        Only done or failed jobs: one still queued or running is never dropped,
+        whatever its timestamps say (scripts/jobs_model.py checks this).
+        """
         now = time.time() if now is None else now
         stale = [
             j.id for j in self._jobs.values()
-            if j.finished_at is not None and now - j.finished_at > self.ttl_s
+            if j.state in ("done", "failed")
+            and j.finished_at is not None and now - j.finished_at > self.ttl_s
         ]
         for job_id in stale:
             del self._jobs[job_id]
@@ -727,21 +733,29 @@ class JobQueue:
                 if stage == "done":
                     _job.done_urls = min(len(_job.urls), _job.done_urls + 1)
 
+            stopped = False
             try:
                 job.result = await self._run_with_retries(job, on_stage)
                 job.state = "done"
                 job.done_urls = len(job.urls)
                 job.touch("done")
+            except asyncio.CancelledError:
+                # shutdown(): the job did not finish. It stays `running` in the
+                # store (saved when the attempt started) for the next process's
+                # recover(); stamping it finished would let sweep() delete it.
+                stopped = True
+                raise
             except Exception as exc:          # one bad job never stops the worker
                 log.exception("[jobs] %s failed: %s", job.id, exc)
                 job.state = "failed"
                 job.error = f"{type(exc).__name__}: {exc}"
                 job.touch()
             finally:
-                job.finished_at = time.time()
-                job.touch()                   # bank the last stage's time
-                self._save(job)
-                self._append_log(job)
+                if not stopped:
+                    job.finished_at = time.time()
+                    job.touch()               # bank the last stage's time
+                    self._save(job)
+                    self._append_log(job)
                 self._queue.task_done()
 
     async def _run_with_retries(self, job: Job, on_stage) -> dict:
