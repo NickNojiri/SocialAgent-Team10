@@ -630,12 +630,12 @@
 <section class="scene nums" id="numbers" data-scene="numbers" style="height:260vh">
   <div class="sticky">
     <div class="wrap">
-      <h2>Right <span class="grad">3 times in 4.</span></h2>
+      <h2>Right <span class="grad">2 times in 3.</span></h2>
       <div class="stats" id="stats">
-        <div class="stat"><div class="in glass"><b class="grad" data-to="74" data-suffix="%">0%</b><span>Right place</span><small>271 held-out reels</small></div></div>
+        <div class="stat"><div class="in glass"><b class="grad" data-to="66" data-suffix="%">0%</b><span>Right place</span><small>157 reels it never saw</small></div></div>
         <div class="stat"><div class="in glass"><b class="grad" data-to="0.3" data-dec="1" data-prefix="~" data-suffix="s">~0.0s</b><span>Per reel</span><small>On a laptop CPU</small></div></div>
         <div class="stat"><div class="in glass"><b class="grad" data-to="0">0</b><span>Posts sent out</span><small>It all runs on our machine</small></div></div>
-        <div class="stat"><div class="in glass"><b class="grad" data-to="1398">0</b><span>Automated tests</span><small>Access checks included</small></div></div>
+        <div class="stat"><div class="in glass"><b class="grad" data-to="1598">0</b><span>Automated tests</span><small>Access checks included</small></div></div>
       </div>
       <div class="bars glass" id="bars">
         <div class="row rules"><span>Hand-written rules</span><div class="track2"><i></i></div><span class="val">0%</span></div>
@@ -998,7 +998,7 @@
       const from = +(d.from || 0), to = +d.to, v = from + (to - from) * e;
       b.textContent = (d.prefix || "") + (d.dec ? v.toFixed(+d.dec) : Math.round(v).toLocaleString()) + (d.suffix || "");
     });
-    [[62, .5], [74.2, .6]].forEach(([to, at], i) => {
+    [[56.7, .5], [66.2, .6]].forEach(([to, at], i) => {   // held-out test, read once (docs/results/TEST_LEDGER.md)
       const e = ease(range(p, at, at + .25));
       bars[i].querySelector("i").style.setProperty("--w", to * e);
       bars[i].querySelector(".val").textContent = (to * e).toFixed(1) + "%";
@@ -1626,7 +1626,39 @@ async function start() {
     const H = keep(houses, HCAP), Tr = keep(trees, TCAP), Sh = keep(shops, SCAP);
     const HOUSE = ["#efe4d0", "#f6f3ea", "#efd2bd", "#dcdcdc", "#f1e3bf", "#d9e6dc", "#e7cfc8"].map((c) => new THREE.Color(c));
     const ROOF = ["#b4644a", "#9a553f", "#7d7d82", "#a87458", "#6b6d73"].map((c) => new THREE.Color(c));
-    const hb = solid(new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map: T("plaster_col", true, 1), roughness: .9 }), H.length));
+    // house walls: a painted stucco texture made here, with windows that light up at night (three variants, so neighbours differ)
+    const houseTex = (v, door) => {
+      const W = 256, Hh = 128, col = document.createElement("canvas"), emi = document.createElement("canvas");
+      col.width = emi.width = W; col.height = emi.height = Hh;
+      const c = col.getContext("2d"), e = emi.getContext("2d"), R = rand(101 + v * 7 + (door ? 3 : 0));
+      c.fillStyle = "#f4f1ea"; c.fillRect(0, 0, W, Hh); e.fillStyle = "#000"; e.fillRect(0, 0, W, Hh);
+      for (let k = 0; k < 900; k++) { const g = 225 + R() * 30; c.fillStyle = `rgba(${g},${g - 4},${g - 10},.5)`; c.fillRect(R() * W, R() * Hh, 1 + R() * 2, 1 + R() * 2); }   // stucco grain
+      c.fillStyle = "#cfc8bc"; c.fillRect(0, Hh - 12, W, 12);                                                                 // base course
+      const n = 3 + (v % 2), slot = W / n, lit = ["#ffd9a0", "#ffc978", "#fff0d0"];
+      for (let k = 0; k < n; k++) {
+        const cx = slot * (k + .5);
+        if (door && k === Math.floor(n / 2)) {                                                                                 // the front door, with a lit transom
+          c.fillStyle = "#e6dfd2"; c.fillRect(cx - 17, 46, 34, Hh - 58); c.fillStyle = ["#6d4a35", "#3f5a66", "#7a3b36"][v]; c.fillRect(cx - 13, 52, 26, Hh - 64);
+          c.fillStyle = "#2a3038"; c.fillRect(cx - 13, 44, 26, 7); e.fillStyle = lit[v]; e.fillRect(cx - 13, 44, 26, 7);
+          c.fillStyle = "#d8b56a"; c.fillRect(cx + 7, 82, 3, 3); continue;
+        }
+        const ww = v === 2 ? 30 : 38, wh = v === 1 ? 44 : 36, x = cx - ww / 2, y = 34;
+        c.fillStyle = "#e8e2d6"; c.fillRect(x - 4, y - 4, ww + 8, wh + 8);                                                    // trim
+        c.fillStyle = "#2e3640"; c.fillRect(x, y, ww, wh);                                                                      // glass
+        c.fillStyle = "rgba(255,255,255,.18)"; c.beginPath(); c.moveTo(x, y + wh); c.lineTo(x + ww * .55, y); c.lineTo(x + ww * .8, y); c.lineTo(x + ww * .25, y + wh); c.fill();
+        c.fillStyle = "#e8e2d6"; c.fillRect(cx - 1.5, y, 3, wh); c.fillRect(x, y + wh / 2 - 1.5, ww, 3);                       // muntins
+        c.fillStyle = "rgba(0,0,0,.18)"; c.fillRect(x - 5, y + wh + 4, ww + 10, 3);                                             // sill shadow
+        if (R() < .72) { e.fillStyle = lit[Math.floor(R() * 3)]; e.fillRect(x, y, ww, wh); e.fillStyle = "#000"; e.fillRect(cx - 1.5, y, 3, wh); e.fillRect(x, y + wh / 2 - 1.5, ww, 3); }
+      }
+      const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+      const m = new THREE.MeshStandardMaterial({ map: tex(col, true), emissive: "#ffd6a0", emissiveMap: tex(emi, true), emissiveIntensity: 0, roughness: .9 });
+      facadeMats.push(m); return m;
+    };
+    const capMat = new THREE.MeshStandardMaterial({ map: T("plaster_col", true, 1), roughness: .9 });
+    const HV = 3, hbs = Array.from({ length: HV }, (_, v) => { const side = houseTex(v, false), front = houseTex(v, true);
+      return solid(new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), [side, side, capMat, capMat, front, front], Math.ceil(H.length / HV) || 1)); });
+    const hb = { setMatrixAt: (i, m) => hbs[i % HV].setMatrixAt(Math.floor(i / HV), m), setColorAt: (i, c) => hbs[i % HV].setColorAt(Math.floor(i / HV), c) };
+    hbs.forEach((m, v) => (m.count = Math.floor((H.length - v + HV - 1) / HV)));
     const roofGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1); roofGeo.rotateY(Math.PI / 4); roofGeo.translate(0, .5, 0);
     const hr = solid(new THREE.InstancedMesh(roofGeo, new THREE.MeshStandardMaterial({ map: T("tiles_col", true, 2), roughness: .8 }), H.length));
     H.forEach(([x, g0, z, a], i) => {
@@ -1636,7 +1668,31 @@ async function start() {
       dummy.position.set(x * U, (g0 + h - .5) * U, z * U); dummy.scale.set(w * 1.08 * U, (2.2 + PR() * 1.5) * U, d * 1.08 * U); dummy.updateMatrix(); hr.setMatrixAt(i, dummy.matrix); hr.setColorAt(i, ROOF[(i * 7) % ROOF.length]);
     });
     const plain = (m) => { const c = m.clone(); c.vertexColors = false; return c; };      // boxes carry no vertex colours
-    const shopWall = plain(WALL[4]), shopRoof = plain(roofFlat);
+    // shop walls: a made-here storefront texture, a sign band over wide windows that glow at night
+    const shopTex = () => {
+      const W = 512, Hh = 256, col = document.createElement("canvas"), emi = document.createElement("canvas");
+      col.width = emi.width = W; col.height = emi.height = Hh;
+      const c = col.getContext("2d"), e = emi.getContext("2d"), R = rand(211), SIGN = ["#c2410c", "#7c3aed", "#0f766e", "#be185d", "#1d4ed8", "#a16207"];
+      c.fillStyle = "#e9e3d8"; c.fillRect(0, 0, W, Hh); e.fillStyle = "#000"; e.fillRect(0, 0, W, Hh);
+      for (let k = 0; k < 1500; k++) { const g = 215 + R() * 35; c.fillStyle = `rgba(${g},${g - 5},${g - 12},.45)`; c.fillRect(R() * W, R() * Hh, 1 + R() * 2, 1 + R() * 2); }
+      const n = 4, slot = W / n;
+      for (let k = 0; k < n; k++) {
+        const x0 = slot * k + 10, sw = slot - 20, sc = SIGN[Math.floor(R() * SIGN.length)];
+        c.fillStyle = sc; c.fillRect(x0, 70, sw, 30);                                                            // sign band
+        c.fillStyle = "rgba(255,255,255,.85)"; for (let j = 0; j < 5; j++) c.fillRect(x0 + 14 + j * (sw - 28) / 5, 80, (sw - 28) / 5 - 6, 10);   // its lettering, as blocks
+        e.fillStyle = "#fff2d8"; for (let j = 0; j < 5; j++) e.fillRect(x0 + 14 + j * (sw - 28) / 5, 80, (sw - 28) / 5 - 6, 10);
+        c.fillStyle = "#3b3a3f"; c.fillRect(x0, 106, sw, 122);                                                   // frame
+        c.fillStyle = "#24303a"; c.fillRect(x0 + 6, 112, sw - 12, 110);                                          // glass
+        c.fillStyle = "rgba(255,255,255,.14)"; c.beginPath(); c.moveTo(x0 + 6, 222); c.lineTo(x0 + sw * .5, 112); c.lineTo(x0 + sw * .72, 112); c.lineTo(x0 + sw * .22, 222); c.fill();
+        c.fillStyle = "#3b3a3f"; c.fillRect(x0 + sw / 2 - 2, 112, 4, 110);
+        if (R() < .85) { e.fillStyle = ["#ffd9a0", "#ffe7c2", "#fff6e6"][k % 3]; e.fillRect(x0 + 6, 112, sw - 12, 110); e.fillStyle = "#000"; e.fillRect(x0 + sw / 2 - 2, 112, 4, 110); }
+      }
+      c.fillStyle = "#c9c1b3"; c.fillRect(0, Hh - 18, W, 18);
+      const tex = (cv) => { const t = new THREE.CanvasTexture(cv); t.anisotropy = aniso; t.colorSpace = THREE.SRGBColorSpace; return t; };
+      const m = new THREE.MeshStandardMaterial({ map: tex(col), emissive: "#ffffff", emissiveMap: tex(emi), emissiveIntensity: 0, roughness: .85 });
+      facadeMats.push(m); return m;
+    };
+    const shopWall = shopTex(), shopRoof = plain(roofFlat);
     const sb = solid(new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), [shopWall, shopWall, shopRoof, shopRoof, shopWall, shopWall], Sh.length));
     Sh.forEach(([x, g0, z, a], i) => { const h = 5 + PR() * 6; dummy.rotation.set(0, a, 0); dummy.position.set(x * U, (g0 + h / 2 - .5) * U, z * U); dummy.scale.set((16 + PR() * 10) * U, h * U, (18 + PR() * 8) * U); dummy.updateMatrix(); sb.setMatrixAt(i, dummy.matrix); });
     const GREENS = ["#4b6b3a", "#3d5c33", "#5a7a45", "#36502e", "#58703f"].map((c) => new THREE.Color(c));
@@ -1653,7 +1709,7 @@ async function start() {
     });
     trunk.count = frond.count = palms.length;
     dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
-    scene.add(hb, hr, sb, tr, trunk, frond);
+    scene.add(...hbs, hr, sb, tr, trunk, frond);
   }
 
   // ── cars on the real freeways and boulevards; at night, headlights and taillights, streaks on the freeways ──
