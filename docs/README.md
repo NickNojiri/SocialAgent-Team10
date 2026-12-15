@@ -41,6 +41,8 @@ the task asks.
 | [EXTRACTION_ACCURACY.md](EXTRACTION_ACCURACY.md) | The label loop: approach and round history |
 | [results/](results/) | Dated experiment write-ups (M2 place picker: `2026-10-27-evaluation-report.html`) |
 | [../experiments/burner_study/README.md](../experiments/burner_study/README.md) | How to rerun the M2 model |
+| [CECS456_PROJECT.md](CECS456_PROJECT.md) | CECS 456 final project: install, data, and commands that reproduce the M2 results |
+| [results/TEST_LEDGER.md](results/TEST_LEDGER.md) | Every read of the held-out test split |
 
 ## Security and privacy (Track D)
 | Doc | What it's for |

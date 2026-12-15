@@ -33,12 +33,17 @@ jobs:
       # advisory still fails: chromadb PYSEC-2026-311/-3813/-3814/-3815 attack Chroma's HTTP
       # server, which SpotBot doesn't run (it embeds Chroma via PersistentClient). No fixed
       # release yet; drop these and bump chromadb the day one ships.
+      # Same for orjson 3.13.0 PYSEC-2026-4403/-4404/-4405/-4406 (R11, approved by Nick
+      # 2026-12-14): the newest release, so nothing to upgrade to. It comes in through chromadb,
+      # and the staging bot container doesn't install it. Drop these when a fixed orjson ships.
       - name: Dependency audit
         run: |
           pip install pip-audit==2.9.0
           pip-audit -r requirements.txt --progress-spinner off \
             --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
-            --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
+            --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815 \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 
   test:
     # Pinned, not ubuntu-latest: that moved to 26.04, where Playwright can't install Chromium
