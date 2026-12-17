@@ -33,8 +33,11 @@ if os.getenv("BOT_INSECURE_SSL") == "1":
 import json
 import re
 import time
+from datetime import datetime
+from datetime import time as clock_time
 from pathlib import Path
 from typing import Literal, Optional
+from zoneinfo import ZoneInfo
 
 import discord
 import httpx
@@ -90,10 +93,18 @@ tree = app_commands.CommandTree(bot)
 #   muted        — channels where link capture is turned off
 #   suggestions  — channels opted into ambient chat-context suggestions
 #   tipped       — guilds that already saw the one-time first-card tip
+#   weekly_digest — channels opted into the once-a-week catalog digest
 CONFIG_FILE = Path(os.getenv("BOT_CONFIG_FILE", "channels.json"))   # staging: on a volume
 MUTED_CHANNELS: set[int] = set()
 SUGGESTION_CHANNELS: set[int] = set()
 TIPPED_GUILDS: set[int] = set()
+WEEKLY_DIGEST_CHANNELS: set[int] = set()
+
+# The weekly digest posts once a week: Friday 10:00 in BOT_TZ (same zone the cards use),
+# so the group sees its top spots before the weekend. The loop wakes daily at that time
+# and only posts on Fridays, so a restart never double-posts.
+DIGEST_WEEKDAY = 4   # Monday = 0 … Friday = 4
+DIGEST_TIME = clock_time(hour=10, tzinfo=ZoneInfo(cards.BOT_TZ))
 
 
 # ── Events ─────────────────────────────────────────────────────────────────
@@ -126,6 +137,8 @@ async def on_ready():
 
     if not followup_loop.is_running():
         followup_loop.start()
+    if not weekly_digest_loop.is_running():
+        weekly_digest_loop.start()
 
 
 @tasks.loop(hours=1)
@@ -163,6 +176,45 @@ async def followup_loop():
 @followup_loop.before_loop
 async def _wait_ready():
     await bot.wait_until_ready()
+
+
+@tasks.loop(time=DIGEST_TIME)
+async def weekly_digest_loop():
+    """Once a week, post the catalog digest in every channel that ran
+    `/weekly-digest on`. Wakes daily at DIGEST_TIME and returns unless it's Friday."""
+    if datetime.now(ZoneInfo(cards.BOT_TZ)).weekday() != DIGEST_WEEKDAY:
+        return
+    await post_weekly_digests()
+
+
+@weekly_digest_loop.before_loop
+async def _wait_ready_digest():
+    await bot.wait_until_ready()
+
+
+async def post_weekly_digests() -> int:
+    """Post the digest to each opted-in channel; returns how many were posted.
+    Skips channels the bot can't see and servers with an empty catalog (no spam)."""
+    posted = 0
+    for channel_id in sorted(WEEKLY_DIGEST_CHANNELS):
+        channel = bot.get_channel(channel_id)
+        guild = getattr(channel, "guild", None)
+        if channel is None or guild is None:
+            continue
+        try:
+            text = await build_digest(str(guild.id), weekly=True)
+        except Exception as exc:
+            log.warning(f"[digest] weekly fetch failed for {guild.id}: {exc}")
+            continue
+        if text is None:
+            continue
+        try:
+            await channel.send(text)
+            posted += 1
+            log.info(f"[digest] weekly digest posted in #{channel}")
+        except Exception as exc:
+            log.debug(f"[digest] couldn't post weekly digest: {exc}")
+    return posted
 
 
 @bot.event
@@ -491,7 +543,8 @@ async def privacy_command(interaction: discord.Interaction):
 
 
 def _forget_local_config(guild) -> None:
-    """The bot's own file names this server's channels (mute / suggestions) and
+    """The bot's own file names this server's channels (mute / suggestions /
+    weekly digest) and
     whether it saw the first-card tip; drop those too."""
     if guild is None:
         return
@@ -500,6 +553,7 @@ def _forget_local_config(guild) -> None:
     }
     MUTED_CHANNELS.difference_update(channel_ids)
     SUGGESTION_CHANNELS.difference_update(channel_ids)
+    WEEKLY_DIGEST_CHANNELS.difference_update(channel_ids)
     TIPPED_GUILDS.discard(guild.id)
     save_config()
     log.info(f"[privacy] forgot local settings for server {guild.id}")
@@ -801,41 +855,69 @@ async def app_command(interaction: discord.Interaction):
     )
 
 
-@tree.command(name="digest", description="A quick summary of this server's catalog")
-async def digest_command(interaction: discord.Interaction):
-    await interaction.response.defer(thinking=True)
-    gid = cards.guild_key(interaction)
-    try:
-        headers = tenant_headers(gid)
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(
-                f"{INGEST_URL}/api/events", params={"guild_id": gid}, headers=headers
-            )
-            resp.raise_for_status()
-            events = resp.json().get("events", [])
-            resp = await client.get(
-                f"{INGEST_URL}/api/nights", params={"guild_id": gid}, headers=headers
-            )
-            resp.raise_for_status()
-            nights = resp.json().get("nights", 0)
-    except Exception as exc:
-        log.warning(f"[digest] fetch failed: {exc}")
-        await interaction.followup.send("⚠️ Couldn't reach the catalog right now.")
-        return
+async def build_digest(gid: str, *, weekly: bool = False) -> Optional[str]:
+    """The digest text for one catalog, or None when it's empty. Raises if the
+    catalog can't be reached. Shared by /digest and the weekly loop."""
+    headers = tenant_headers(gid)
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.get(
+            f"{INGEST_URL}/api/events", params={"guild_id": gid}, headers=headers
+        )
+        resp.raise_for_status()
+        events = resp.json().get("events", [])
+        resp = await client.get(
+            f"{INGEST_URL}/api/nights", params={"guild_id": gid}, headers=headers
+        )
+        resp.raise_for_status()
+        nights = resp.json().get("nights", 0)
     if not events:
-        await interaction.followup.send("The catalog is empty — paste a reel to start it!")
-        return
+        return None
 
     top = sorted(events, key=lambda e: -int(e.get("votes", 0)))[:3]
     unplanned = sum(1 for e in events if e.get("schedule") != "scheduled")
-    lines = [f"🗞️ **Catalog digest** — {len(events)} spots · 🌃 {nights} nights out"]
+    title = "Weekly digest" if weekly else "Catalog digest"
+    lines = [f"🗞️ **{title}** — {len(events)} spots · 🌃 {nights} nights out"]
     for ev in top:
         lines.append(
             f"{cards.emoji_for(ev.get('category'))} **{ev.get('venue')}** · {int(ev.get('votes', 0))} 👍"
         )
     if unplanned:
         lines.append(f"-# {unplanned} spot{'s' if unplanned != 1 else ''} still waiting for a plan — `/plan` when ready")
-    await interaction.followup.send("\n".join(lines))
+    return "\n".join(lines)
+
+
+@tree.command(name="digest", description="A quick summary of this server's catalog")
+async def digest_command(interaction: discord.Interaction):
+    await interaction.response.defer(thinking=True)
+    try:
+        text = await build_digest(cards.guild_key(interaction))
+    except Exception as exc:
+        log.warning(f"[digest] fetch failed: {exc}")
+        await interaction.followup.send("⚠️ Couldn't reach the catalog right now.")
+        return
+    await interaction.followup.send(text or "The catalog is empty — paste a reel to start it!")
+
+
+@tree.command(
+    name="weekly-digest",
+    description="Post the catalog digest in this channel once a week (Fridays)",
+)
+@app_commands.default_permissions(manage_channels=True)
+async def weekly_digest_command(interaction: discord.Interaction, state: Literal["on", "off"]):
+    if interaction.guild is None:
+        await interaction.response.send_message(
+            "The weekly digest works in server channels, not DMs.", ephemeral=True
+        )
+        return
+    if state == "on":
+        WEEKLY_DIGEST_CHANNELS.add(interaction.channel_id)
+        msg = "🗞️ I'll post this server's top spots here every Friday morning."
+    else:
+        WEEKLY_DIGEST_CHANNELS.discard(interaction.channel_id)
+        msg = "🛑 Weekly digest off in this channel."
+    save_config()
+    log.info(f"[config] weekly digest {state!r} for channel {interaction.channel_id}")
+    await interaction.response.send_message(msg)
 
 
 # ── Planning ─────────────────────────────────────────────────────────────────
@@ -1008,7 +1090,7 @@ async def _open_plan_thread(interaction: discord.Interaction, request: dict):
 # ── Config persistence ──────────────────────────────────────────────────────
 
 def load_config():
-    global MUTED_CHANNELS, SUGGESTION_CHANNELS, TIPPED_GUILDS
+    global MUTED_CHANNELS, SUGGESTION_CHANNELS, TIPPED_GUILDS, WEEKLY_DIGEST_CHANNELS
 
     if not CONFIG_FILE.exists():
         return
@@ -1018,6 +1100,7 @@ def load_config():
             MUTED_CHANNELS = set(int(x) for x in data.get("muted", []))
             SUGGESTION_CHANNELS = set(int(x) for x in data.get("suggestions", []))
             TIPPED_GUILDS = set(int(x) for x in data.get("tipped", []))
+            WEEKLY_DIGEST_CHANNELS = set(int(x) for x in data.get("weekly_digest", []))
         # Legacy formats (a bare list, or {"enabled": [...], "drop": [...]})
         # described channel *enabling* — obsolete now that capture is opt-out,
         # so they migrate to a clean slate on the first save.
@@ -1038,6 +1121,7 @@ def save_config():
                     "muted": list(MUTED_CHANNELS),
                     "suggestions": list(SUGGESTION_CHANNELS),
                     "tipped": list(TIPPED_GUILDS),
+                    "weekly_digest": list(WEEKLY_DIGEST_CHANNELS),
                 },
                 indent=2,
             ),
