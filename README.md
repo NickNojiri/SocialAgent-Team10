@@ -154,6 +154,7 @@ Slash commands fill in the rest:
 | `/browse [category]` | Flip through saved spots — by category or everything, as votable cards. |
 | `/catalog` | Show the top-voted spots in the catalog. |
 | `/digest` | Quick summary: spot count, top-voted, nights out, still-unplanned. |
+| `/weekly-digest on\|off` | Post that digest in this channel every Friday morning (needs Manage Channels). |
 | `/share` | The link to this server's public catalog page. |
 | `/mute` | Toggle reel capture off/on in the current channel. |
 | `/suggestions on|off` | Toggle automatic spot suggestions in the current channel. |
@@ -261,7 +262,7 @@ source (offline foundation). Next up:
 - **Measure capture reliability live** with a burner account — see
   [docs/IG_AUTH_INGESTION_PLAN.md](docs/IG_AUTH_INGESTION_PLAN.md).
 - **TikTok / YouTube Shorts capture** and the job queue for hosted scale.
-- **`/setup` wizard**, weekly digests, and the map view on the share page.
+- **`/setup` wizard** and the map view on the share page.
 
 ---
 

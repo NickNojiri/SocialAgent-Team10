@@ -216,8 +216,10 @@ async def test_the_bot_forgets_its_own_settings_for_that_server(tmp_path, monkey
     monkeypatch.setattr(bot, "MUTED_CHANNELS", {1, 50})
     monkeypatch.setattr(bot, "SUGGESTION_CHANNELS", {3, 60})
     monkeypatch.setattr(bot, "TIPPED_GUILDS", {99, 100})
+    monkeypatch.setattr(bot, "WEEKLY_DIGEST_CHANNELS", {1, 60})
 
     bot._forget_local_config(GUILD)
     assert bot.MUTED_CHANNELS == {50} and bot.SUGGESTION_CHANNELS == {60}   # other servers kept
     assert bot.TIPPED_GUILDS == {100}
+    assert bot.WEEKLY_DIGEST_CHANNELS == {60}
     assert (tmp_path / "channels.json").exists()
